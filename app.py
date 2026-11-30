@@ -13,7 +13,7 @@ import streamlit as st
 from blunder_preventer.analysis import AnalysisError, analyze_games
 from blunder_preventer.chessboard import render_chessboard, resolve_drag_move
 from blunder_preventer.chesscom import ChessComError, fetch_recent_games, validate_username
-from blunder_preventer.models import Puzzle
+from blunder_preventer.models import GameRecord, Puzzle
 from blunder_preventer.storage import Store
 
 APP_DIR = Path(os.environ.get("BLUNDER_PREVENTER_HOME", Path.home() / ".blunder-preventer"))
@@ -21,7 +21,12 @@ DB_PATH = APP_DIR / "study.sqlite3"
 
 
 def _run_analysis(
-    username: str, game_count: int, depth: int, threshold_cp: int, engine_path: str
+    username: str,
+    game_count: int,
+    depth: int,
+    threshold_cp: int,
+    engine_path: str,
+    force_import: bool,
 ) -> None:
     status = st.status("Recupero delle partite Chess.com…", expanded=True)
     try:
@@ -30,18 +35,38 @@ def _run_analysis(
         if not games:
             status.update(label="Nessuna partita pubblica trovata", state="complete")
             return
-        engine_file = Path(engine_path).expanduser().resolve()
-        if not engine_file.is_file():
-            raise AnalysisError("Il percorso indicato non corrisponde a un eseguibile Stockfish.")
-        engine_signature = f"{engine_file}:{engine_file.stat().st_mtime_ns}"
         with Store(DB_PATH) as store:
-            pending_games = [
-                game
-                for game in games
-                if store.needs_analysis(
-                    game, username, engine_signature, depth, threshold_cp
-                )
+            already_imported = [
+                game for game in games if store.has_game(username, game.url)
             ]
+            games_to_import = _games_to_import(store, username, games, force_import)
+            if not games_to_import:
+                status.update(
+                    label=(
+                        f"Nessuna nuova partita: {len(already_imported)} già presenti "
+                        "nel database. Attiva «Forza import partite già a DB» per rianalizzarle."
+                    ),
+                    state="complete",
+                )
+                return
+
+            engine_file = Path(engine_path).expanduser().resolve()
+            if not engine_file.is_file():
+                raise AnalysisError(
+                    "Il percorso indicato non corrisponde a un eseguibile Stockfish."
+                )
+            engine_signature = f"{engine_file}:{engine_file.stat().st_mtime_ns}"
+            pending_games = (
+                games_to_import
+                if force_import
+                else [
+                    game
+                    for game in games_to_import
+                    if store.needs_analysis(
+                        game, username, engine_signature, depth, threshold_cp
+                    )
+                ]
+            )
             puzzles = analyze_games(
                 pending_games,
                 username,
@@ -65,15 +90,23 @@ def _run_analysis(
             puzzles_created = len(puzzles)
             analysis_count = len(pending_games)
             total_puzzles = len(store.list_puzzles(username))
-        if analysis_count:
+        if not analysis_count:
             label = (
-                f"Completato: {analysis_count} partite analizzate, "
-                f"{puzzles_created} nuovi esercizi; {total_puzzles} in archivio."
+                f"Nessuna nuova analisi necessaria; {len(already_imported)} "
+                "partite già presenti e "
+                f"{total_puzzles} esercizi disponibili."
+            )
+        elif force_import:
+            label = (
+                f"Completato: {analysis_count} partite analizzate "
+                f"({len(already_imported)} già presenti incluse), "
+                f"{puzzles_created} esercizi individuati; {total_puzzles} in archivio."
             )
         else:
             label = (
-                f"Le {len(games)} partite erano già aggiornate. "
-                f"{total_puzzles} esercizi disponibili."
+                f"Completato: {analysis_count} nuove partite analizzate, "
+                f"{len(already_imported)} già presenti saltate, "
+                f"{puzzles_created} esercizi individuati; {total_puzzles} in archivio."
             )
         status.update(label=label, state="complete")
     except (ChessComError, ValueError, AnalysisError) as exc:
@@ -86,18 +119,25 @@ def _run_analysis(
 
 def _show_settings() -> str | None:
     st.subheader("Impostazioni di importazione")
+    with Store(DB_PATH) as store:
+        st.session_state.setdefault("username", store.get_setting("last_username"))
+        st.session_state.setdefault(
+            "stockfish-path",
+            store.get_setting("stockfish_path", os.environ.get("STOCKFISH_PATH", "")),
+        )
     with st.form("analysis-settings"):
         username_input = st.text_input("Username Chess.com", key="username")
         game_count = st.number_input("Partite recenti", min_value=1, max_value=100, value=10)
-        engine_path = st.text_input(
-            "Percorso eseguibile Stockfish",
-            value=os.environ.get("STOCKFISH_PATH", ""),
-            placeholder=r"C:\...\stockfish.exe",
-        )
+        engine_path = st.text_input("Percorso eseguibile Stockfish", key="stockfish-path")
         col1, col2 = st.columns(2)
         depth = col1.slider("Profondità analisi", min_value=8, max_value=24, value=14)
         threshold = col2.slider(
             "Perdita minima (centipawn)", min_value=100, max_value=500, value=200, step=25
+        )
+        force_import = st.checkbox(
+            "Forza import partite già a DB",
+            value=False,
+            help="Rianalizza anche le partite già presenti nel database.",
         )
         analyze = st.form_submit_button("Importa e analizza")
     try:
@@ -113,8 +153,29 @@ def _show_settings() -> str | None:
         elif not engine_path.strip():
             st.error("Seleziona il percorso dell'eseguibile Stockfish.")
         else:
-            _run_analysis(username, int(game_count), depth, threshold, engine_path.strip())
+            with Store(DB_PATH) as store:
+                store.set_setting("last_username", username)
+                store.set_setting("stockfish_path", engine_path.strip())
+            _run_analysis(
+                username,
+                int(game_count),
+                depth,
+                threshold,
+                engine_path.strip(),
+                force_import,
+            )
     return username
+
+
+def _games_to_import(
+    store: Store,
+    username: str,
+    games: list[GameRecord],
+    force_import: bool,
+) -> list[GameRecord]:
+    if force_import:
+        return games
+    return [game for game in games if not store.has_game(username, game.url)]
 
 
 def _puzzle_label(puzzle: dict[str, object]) -> str:
@@ -149,17 +210,27 @@ def _show_puzzle(
     puzzles: list[dict[str, object]],
 ) -> None:
     board = chess.Board(str(puzzle["fen"]))
-    st.caption(
-        f"Partita: {puzzle['white']} – {puzzle['black']} · "
-        f"{datetime.fromtimestamp(int(puzzle['played_at'])).date()} · "
-        f"Risultato: {puzzle['result']}"
-    )
     side_to_move = "Bianco" if board.turn else "Nero"
     st.write(f"Muovi il **{side_to_move}**: trascina un pezzo su una casella evidenziata.")
     st.caption(
         "Se un pedone raggiunge l'ultima traversa, scegli il pezzo dal selettore."
     )
     result = render_chessboard(str(puzzle["fen"]), key=f"chessboard-{puzzle['id']}")
+    with st.expander("Informazioni partita", expanded=False):
+        played_move = chess.Move.from_uci(str(puzzle["played_move"]))
+        st.write(f"**Partita:** {puzzle['white']} – {puzzle['black']}")
+        st.write(
+            f"**Data:** {datetime.fromtimestamp(int(puzzle['played_at'])).date()} · "
+            f"**Risultato:** {puzzle['result']} · "
+            f"**Mossa:** {puzzle['move_number']}"
+        )
+        st.write(
+            f"**Errore:** "
+            f"{'Occasione mancata' if puzzle['category'] == 'missed_win' else 'Errore grave'} · "
+            f"**Mossa giocata:** {board.san(played_move)}"
+        )
+        if puzzle["game_url"]:
+            st.link_button("Apri la partita su Chess.com", str(puzzle["game_url"]))
     move_data = result.get("move")
     nonce = move_data.get("nonce") if isinstance(move_data, dict) else None
     processed_key = f"processed-move-{puzzle['id']}"
@@ -184,15 +255,28 @@ def _show_puzzle(
 
 def _show_study() -> None:
     st.title("Studio")
-    username = st.session_state.get("active-username")
-    if not username:
-        st.info("Per iniziare, apri **Importa partite** e inserisci il tuo username Chess.com.")
-        return
-
     try:
         with Store(DB_PATH) as store:
-            puzzles = store.list_puzzles(str(username))
+            username = st.session_state.get("active-username") or store.get_setting(
+                "last_username"
+            )
+            if not username:
+                st.info(
+                    "Per iniziare, apri **Importa partite** e inserisci il tuo username Chess.com."
+                )
+                return
+            st.session_state["active-username"] = username
+            stored_show_solution = store.get_setting("show_best_move", "false") == "true"
             st.sidebar.title("Esercizi")
+            with st.sidebar.expander("Preferenze"):
+                st.session_state.setdefault("show-best-move", stored_show_solution)
+                show_best_move = st.checkbox(
+                    "Mostra la mossa migliore dopo la risposta",
+                    key="show-best-move",
+                    help="Disattivata per non rivelare la soluzione dopo ogni tentativo.",
+                )
+                store.set_setting("show_best_move", str(show_best_move).lower())
+            puzzles = store.list_puzzles(str(username))
             show_solved = st.sidebar.checkbox(
                 "Mostra anche i risolti", value=False, key="show-solved"
             )
@@ -226,11 +310,12 @@ def _show_study() -> None:
                     for puzzle in puzzles
                     if str(puzzle["id"]) == str(flash["puzzle_id"])
                 )
-                previous_board = chess.Board(str(flash_puzzle["fen"]))
-                best_move = chess.Move.from_uci(str(flash_puzzle["best_move"]))
-                st.write(f"La mossa migliore era **{previous_board.san(best_move)}**.")
-                solution = json.loads(str(flash_puzzle["solution"]))
-                st.write("Linea suggerita: " + " ".join(solution))
+                if show_best_move:
+                    previous_board = chess.Board(str(flash_puzzle["fen"]))
+                    best_move = chess.Move.from_uci(str(flash_puzzle["best_move"]))
+                    st.write(f"La mossa migliore era **{previous_board.san(best_move)}**.")
+                    solution = json.loads(str(flash_puzzle["solution"]))
+                    st.write("Linea suggerita: " + " ".join(solution))
                 if queued_id and queued_id != flash["puzzle_id"]:
                     st.info("Passo al prossimo esercizio.")
                 elif flash["status"] == "resolved":

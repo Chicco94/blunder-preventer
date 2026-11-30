@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from app import _next_pending_puzzle_id, _visible_puzzles
+from app import _games_to_import, _next_pending_puzzle_id, _visible_puzzles
+from blunder_preventer.models import GameRecord
+from blunder_preventer.storage import Store
 
 
 def test_solved_exercises_are_hidden_by_default() -> None:
@@ -39,3 +41,15 @@ def test_unresolved_last_puzzle_is_kept_when_no_other_exercise_exists() -> None:
     puzzles = [{"id": "only", "review_status": "new"}]
 
     assert _next_pending_puzzle_id(puzzles, "only", "review_2") == "only"
+
+
+def test_game_import_skips_existing_games_unless_forced(tmp_path) -> None:
+    existing = GameRecord("existing", "", "Alice", "Bob", 1, "rapid", "win")
+    new = GameRecord("new", "", "Alice", "Bob", 2, "rapid", "win")
+    with Store(tmp_path / "study.sqlite3") as store:
+        store.save_game_analysis(
+            existing, "Alice", "stockfish", 12, 200, []
+        )
+
+        assert _games_to_import(store, "Alice", [existing, new], False) == [new]
+        assert _games_to_import(store, "Alice", [existing, new], True) == [existing, new]

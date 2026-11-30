@@ -66,6 +66,10 @@ class Store:
                     move_uci TEXT NOT NULL,
                     is_correct INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS puzzles_username_idx ON puzzles(username);
                 CREATE INDEX IF NOT EXISTS attempts_puzzle_idx ON attempts(puzzle_id);
                 """
@@ -92,6 +96,30 @@ class Store:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        row = self.connection.execute(
+            "SELECT value FROM app_settings WHERE key = ?", (key,)
+        ).fetchone()
+        return str(row["value"]) if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self.connection:
+            self.connection.execute(
+                """
+                INSERT INTO app_settings (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                WHERE app_settings.value != excluded.value
+                """,
+                (key, value),
+            )
+
+    def has_game(self, username: str, game_url: str) -> bool:
+        row = self.connection.execute(
+            "SELECT 1 FROM games WHERE username = ? AND url = ?",
+            (username.casefold(), game_url),
+        ).fetchone()
+        return row is not None
 
     def needs_analysis(
         self,

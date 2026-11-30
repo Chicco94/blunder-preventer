@@ -98,3 +98,27 @@ def test_existing_database_is_migrated_with_new_review_status(tmp_path) -> None:
 
     with Store(db_path) as migrated:
         assert migrated.list_puzzles("Alice")[0]["review_status"] == "new"
+
+
+def test_app_settings_persist_between_store_sessions(tmp_path) -> None:
+    db_path = tmp_path / "study.sqlite3"
+    with Store(db_path) as store:
+        assert store.get_setting("last_username") == ""
+        assert store.get_setting("stockfish_path", "fallback.exe") == "fallback.exe"
+        store.set_setting("last_username", "Alice")
+        store.set_setting("stockfish_path", r"C:\engines\stockfish.exe")
+        store.set_setting("show_best_move", "false")
+
+    with Store(db_path) as reopened:
+        assert reopened.get_setting("last_username") == "Alice"
+        assert reopened.get_setting("stockfish_path") == r"C:\engines\stockfish.exe"
+        assert reopened.get_setting("show_best_move") == "false"
+
+
+def test_game_presence_is_scoped_to_username(tmp_path) -> None:
+    game, puzzle = _records()
+    with Store(tmp_path / "study.sqlite3") as store:
+        store.save_game_analysis(game, "Alice", "stockfish", 12, 200, [puzzle])
+
+        assert store.has_game("alice", game.url)
+        assert not store.has_game("Bob", game.url)

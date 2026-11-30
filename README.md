@@ -14,7 +14,9 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Permette di risolvere ogni esercizio trascinando i pezzi sulla scacchiera interattiva e registra i tentativi.
 - Separa lo **Studio** dall'**Importa partite** e mostra la coda degli esercizi nella sidebar.
 - Gestisce i ripassi: una risposta errata imposta **Da rivedere 2**; le risposte corrette avanzano a **Da rivedere 1** e poi a **Risolto**. Gli esercizi risolti sono nascosti per impostazione predefinita.
-- Dopo ogni risposta mostra lo stato e la soluzione, quindi seleziona automaticamente il prossimo esercizio non risolto.
+- Dopo ogni risposta mostra lo stato e seleziona automaticamente il prossimo esercizio non risolto. La mossa migliore e la linea di soluzione restano nascoste per default e possono essere abilitate nelle preferenze.
+- Ricorda l'ultimo username Chess.com e il percorso Stockfish. Le partite già archiviate vengono saltate ai successivi import, a meno di attivare **Forza import partite già a DB**.
+- Visualizza i dettagli della partita sotto la scacchiera, in un pannello espandibile.
 - Salva partite, problemi e tentativi in SQLite sul dispositivo. Le analisi già eseguite vengono riutilizzate se PGN, eseguibile Stockfish e impostazioni non sono cambiati.
 - Consente di eliminare i dati locali associati a uno username.
 
@@ -37,8 +39,10 @@ Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; a
 1. Aprire l'indirizzo locale mostrato da Streamlit.
 2. Aprire **Importa partite**, inserire lo username pubblico Chess.com, il numero di partite da esaminare, il percorso dell'eseguibile Stockfish e i parametri di analisi.
 3. Premere **Importa e analizza**. L'avanzamento e gli errori di rete o del motore vengono mostrati nell'interfaccia.
-4. In **Studio**, selezionare un esercizio dalla sidebar e trascinare un pezzo su una casella evidenziata; le mosse illegali non sono selezionabili. Dopo la risposta, l'app mostra l'esito e passa automaticamente al prossimo esercizio. Attivare **Mostra anche i risolti** per consultare i problemi completati.
+4. In **Studio**, selezionare un esercizio dalla sidebar e trascinare un pezzo su una casella evidenziata; le mosse illegali non sono selezionabili. Dopo la risposta, l'app mostra lo stato e passa automaticamente al prossimo esercizio. Attivare **Mostra anche i risolti** per consultare i problemi completati.
 5. Se un pedone raggiunge l'ultima traversa, scegliere il pezzo dal selettore che appare sulla scacchiera.
+6. Aprire **Preferenze** nella sidebar per decidere se rivelare la mossa migliore e la linea dopo la risposta.
+7. Nel pannello **Importa partite**, selezionare **Forza import partite già a DB** solo quando si vuole rianalizzare anche le partite già archiviate.
 
 Il percorso del database è `%USERPROFILE%\.blunder-preventer\study.sqlite3`. È possibile personalizzare la cartella impostando `BLUNDER_PREVENTER_HOME` prima di avviare Streamlit. Il percorso dell'eseguibile può essere precompilato con `STOCKFISH_PATH`; rimane comunque modificabile dall'interfaccia.
 
