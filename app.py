@@ -85,7 +85,7 @@ def _run_analysis(
 
 
 def _show_settings() -> str | None:
-    st.subheader("Analizza le tue partite")
+    st.subheader("Impostazioni di importazione")
     with st.form("analysis-settings"):
         username_input = st.text_input("Username Chess.com", key="username")
         game_count = st.number_input("Partite recenti", min_value=1, max_value=100, value=10)
@@ -105,6 +105,8 @@ def _show_settings() -> str | None:
     except ValueError as exc:
         st.error(str(exc))
         username = None
+    if username:
+        st.session_state["active-username"] = username
     if analyze:
         if not username:
             st.error("Inserisci uno username Chess.com valido.")
@@ -115,19 +117,37 @@ def _show_settings() -> str | None:
     return username
 
 
-def _show_puzzle(store: Store, puzzles: list[dict[str, object]]) -> None:
-    if not puzzles:
-        st.info("Nessun esercizio trovato. Importa e analizza le tue partite per iniziare.")
-        return
-    labels = [
-        f"{'Occasione mancata' if row['category'] == 'missed_win' else 'Errore grave'} · "
-        f"{row['white']} – {row['black']} · mossa {row['move_number']}"
-        for row in puzzles
-    ]
-    selected_index = st.selectbox(
-        "Scegli un esercizio", range(len(labels)), format_func=labels.__getitem__
-    )
-    puzzle = puzzles[selected_index]
+def _puzzle_label(puzzle: dict[str, object]) -> str:
+    status = Store.REVIEW_LABELS[str(puzzle["review_status"])]
+    opponent = puzzle["black"] if str(puzzle["side_to_move"]) == "white" else puzzle["white"]
+    return f"{status} · vs {opponent} · mossa {puzzle['move_number']}"
+
+
+def _visible_puzzles(
+    puzzles: list[dict[str, object]], show_solved: bool = False
+) -> list[dict[str, object]]:
+    if show_solved:
+        return puzzles
+    return [puzzle for puzzle in puzzles if puzzle["review_status"] != "resolved"]
+
+
+def _next_pending_puzzle_id(
+    puzzles: list[dict[str, object]], current_id: str, next_status: str
+) -> str | None:
+    ordered_ids = [str(puzzle["id"]) for puzzle in puzzles]
+    current_index = ordered_ids.index(current_id)
+    for offset in range(1, len(ordered_ids)):
+        candidate = puzzles[(current_index + offset) % len(ordered_ids)]
+        if candidate["review_status"] != "resolved":
+            return str(candidate["id"])
+    return current_id if next_status != "resolved" else None
+
+
+def _show_puzzle(
+    store: Store,
+    puzzle: dict[str, object],
+    puzzles: list[dict[str, object]],
+) -> None:
     board = chess.Board(str(puzzle["fen"]))
     st.caption(
         f"Partita: {puzzle['white']} – {puzzle['black']} · "
@@ -143,53 +163,144 @@ def _show_puzzle(store: Store, puzzles: list[dict[str, object]]) -> None:
     move_data = result.get("move")
     nonce = move_data.get("nonce") if isinstance(move_data, dict) else None
     processed_key = f"processed-move-{puzzle['id']}"
-    feedback_key = f"answer-feedback-{puzzle['id']}"
     if nonce and nonce != st.session_state.get(processed_key):
         st.session_state[processed_key] = nonce
         try:
             move = resolve_drag_move(str(puzzle["fen"]), move_data)
             is_correct = move == chess.Move.from_uci(str(puzzle["best_move"]))
-            store.save_attempt(str(puzzle["id"]), move.uci(), is_correct)
-            st.session_state[feedback_key] = "correct" if is_correct else "incorrect"
+            new_status = store.save_attempt(str(puzzle["id"]), move.uci(), is_correct)
+            st.session_state["study-flash"] = {
+                "puzzle_id": str(puzzle["id"]),
+                "correct": is_correct,
+                "status": new_status,
+            }
+            st.session_state["next-puzzle-id"] = _next_pending_puzzle_id(
+                puzzles, str(puzzle["id"]), new_status
+            )
+            st.rerun()
         except ValueError as exc:
-            st.session_state[feedback_key] = str(exc)
-
-    feedback = st.session_state.get(feedback_key)
-    if feedback == "correct":
-        st.success("Corretto! Hai trovato la mossa migliore.")
-    elif feedback == "incorrect":
-        best_move = chess.Move.from_uci(str(puzzle["best_move"]))
-        st.error(f"Non è la mossa migliore. La soluzione era **{board.san(best_move)}**.")
-    elif isinstance(feedback, str):
-        st.warning(feedback)
-    if feedback in {"correct", "incorrect"}:
-        solution = json.loads(str(puzzle["solution"]))
-        st.write("Linea suggerita: " + " ".join(solution))
+            st.error(str(exc))
 
 
-def main() -> None:
-    st.set_page_config(page_title="Blunder Preventer", page_icon="♟", layout="centered")
-    st.title("♟ Blunder Preventer")
-    st.write("Trasforma gli errori delle tue partite in esercizi personalizzati.")
-
-    username = _show_settings()
+def _show_study() -> None:
+    st.title("Studio")
+    username = st.session_state.get("active-username")
     if not username:
-        st.info("Inserisci il tuo username Chess.com per vedere gli esercizi salvati.")
+        st.info("Per iniziare, apri **Importa partite** e inserisci il tuo username Chess.com.")
         return
 
     try:
         with Store(DB_PATH) as store:
-            puzzles = store.list_puzzles(username)
-            st.subheader(f"I tuoi esercizi ({len(puzzles)})")
-            _show_puzzle(store, puzzles)
-            with st.expander("Dati locali"):
+            puzzles = store.list_puzzles(str(username))
+            st.sidebar.title("Esercizi")
+            show_solved = st.sidebar.checkbox(
+                "Mostra anche i risolti", value=False, key="show-solved"
+            )
+            visible = _visible_puzzles(puzzles, show_solved)
+            statuses = {
+                status: sum(1 for puzzle in puzzles if puzzle["review_status"] == status)
+                for status in Store.REVIEW_LABELS
+            }
+            st.sidebar.caption(
+                f"Da risolvere: {statuses['new']} · "
+                f"Ripasso: {statuses['review_2'] + statuses['review_1']} · "
+                f"Risolti: {statuses['resolved']}"
+            )
+            queued_id = st.session_state.pop("next-puzzle-id", None)
+            flash = st.session_state.pop("study-flash", None)
+            if isinstance(flash, dict):
+                if flash["correct"] and flash["status"] == "resolved":
+                    st.success("Risposta corretta: esercizio risolto!")
+                elif flash["correct"]:
+                    st.success(
+                        "Risposta corretta. Stato aggiornato a "
+                        f"**{Store.REVIEW_LABELS[str(flash['status'])].lower()}**."
+                    )
+                else:
+                    st.error(
+                        "Risposta errata. Stato aggiornato a "
+                        f"**{Store.REVIEW_LABELS[str(flash['status'])].lower()}**."
+                    )
+                flash_puzzle = next(
+                    puzzle
+                    for puzzle in puzzles
+                    if str(puzzle["id"]) == str(flash["puzzle_id"])
+                )
+                previous_board = chess.Board(str(flash_puzzle["fen"]))
+                best_move = chess.Move.from_uci(str(flash_puzzle["best_move"]))
+                st.write(f"La mossa migliore era **{previous_board.san(best_move)}**.")
+                solution = json.loads(str(flash_puzzle["solution"]))
+                st.write("Linea suggerita: " + " ".join(solution))
+                if queued_id and queued_id != flash["puzzle_id"]:
+                    st.info("Passo al prossimo esercizio.")
+                elif flash["status"] == "resolved":
+                    st.info("Hai completato tutti gli esercizi da risolvere.")
+                else:
+                    st.info("Non ci sono altri esercizi in coda: puoi riprovare dalla lista.")
+
+            if not puzzles:
+                st.sidebar.info("Non ci sono ancora esercizi.")
+                st.info("Importa le tue partite per creare i primi esercizi.")
+            elif not visible:
+                st.sidebar.success("Tutti gli esercizi sono risolti.")
+                st.success("Ottimo lavoro! Non hai esercizi da risolvere.")
+            else:
+                visible_ids = [str(puzzle["id"]) for puzzle in visible]
+                if queued_id in visible_ids:
+                    st.session_state["puzzle-selector"] = queued_id
+                elif st.session_state.get("puzzle-selector") not in visible_ids:
+                    st.session_state["puzzle-selector"] = visible_ids[0]
+                selected_id = st.sidebar.radio(
+                    "Posizioni",
+                    visible_ids,
+                    format_func=lambda puzzle_id: _puzzle_label(
+                        next(puzzle for puzzle in visible if str(puzzle["id"]) == puzzle_id)
+                    ),
+                    key="puzzle-selector",
+                    label_visibility="collapsed",
+                )
+                selected_puzzle = next(
+                    puzzle for puzzle in visible if str(puzzle["id"]) == selected_id
+                )
+                _show_puzzle(store, selected_puzzle, puzzles)
+
+            with st.sidebar.expander("Dati locali"):
                 st.caption(f"Archivio: {DB_PATH}")
-                if st.button("Elimina tutte le partite e gli esercizi", type="secondary"):
-                    store.delete_user_data(username)
+                if st.button(
+                    "Elimina tutte le partite e gli esercizi",
+                    type="secondary",
+                    key="delete-user-data",
+                ):
+                    store.delete_user_data(str(username))
+                    st.session_state.pop("puzzle-selector", None)
+                    st.session_state.pop("next-puzzle-id", None)
+                    st.session_state.pop("study-flash", None)
                     st.success("Dati eliminati.")
                     st.rerun()
     except (OSError, ValueError) as exc:
         st.error(f"Impossibile accedere all'archivio locale: {exc}")
+
+
+def study_page() -> None:
+    _show_study()
+
+
+def import_page() -> None:
+    st.title("Importa partite")
+    st.write("Recupera le partite Chess.com e crea esercizi con Stockfish.")
+    _show_settings()
+
+
+def main() -> None:
+    st.set_page_config(page_title="Blunder Preventer", page_icon="♟", layout="wide")
+    studio = st.Page(study_page, title="Studio", icon="♟", default=True)
+    importer = st.Page(import_page, title="Importa partite", icon="📥")
+    current_page = st.navigation([studio, importer], position="hidden")
+    nav_columns = st.columns(2)
+    nav_columns[0].page_link(studio, label="Studio", icon="♟")
+    nav_columns[1].page_link(importer, label="Importa partite", icon="📥")
+    st.divider()
+    current_page.run()
 
 
 if __name__ == "__main__":

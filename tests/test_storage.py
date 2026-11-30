@@ -57,3 +57,44 @@ def test_storage_caches_analysis_attempts_and_deletes_user_data(tmp_path) -> Non
         store.delete_user_data("Alice")
         assert store.list_puzzles("Alice") == []
         assert store.analyzed_game_count("Alice") == 0
+
+
+def test_review_status_transitions_and_is_preserved_when_analysis_is_refreshed(
+    tmp_path,
+) -> None:
+    game, puzzle = _records()
+    with Store(tmp_path / "study.sqlite3") as store:
+        store.save_game_analysis(game, "Alice", "stockfish", 12, 200, [puzzle])
+        assert store.list_puzzles("Alice")[0]["review_status"] == "new"
+
+        assert store.save_attempt(puzzle.id, "d2d4", False) == "review_2"
+        assert store.list_puzzles("Alice")[0]["review_status"] == "review_2"
+        assert store.save_attempt(puzzle.id, "e2e4", True) == "review_1"
+        assert store.list_puzzles("Alice")[0]["review_status"] == "review_1"
+
+        store.save_game_analysis(game, "Alice", "stockfish", 14, 200, [puzzle])
+        assert store.list_puzzles("Alice")[0]["review_status"] == "review_1"
+
+        assert store.save_attempt(puzzle.id, "e2e4", True) == "resolved"
+        assert store.save_attempt(puzzle.id, "d2d4", False) == "review_2"
+        assert store.save_attempt(puzzle.id, "e2e4", True) == "review_1"
+        assert store.save_attempt(puzzle.id, "e2e4", True) == "resolved"
+
+
+def test_new_puzzle_can_be_resolved_on_first_correct_attempt(tmp_path) -> None:
+    game, puzzle = _records()
+    with Store(tmp_path / "study.sqlite3") as store:
+        store.save_game_analysis(game, "Alice", "stockfish", 12, 200, [puzzle])
+        assert store.save_attempt(puzzle.id, "e2e4", True) == "resolved"
+
+
+def test_existing_database_is_migrated_with_new_review_status(tmp_path) -> None:
+    db_path = tmp_path / "study.sqlite3"
+    with Store(db_path) as store:
+        game, puzzle = _records()
+        store.save_game_analysis(game, "Alice", "stockfish", 12, 200, [puzzle])
+        store.connection.execute("DROP INDEX puzzles_review_status_idx")
+        store.connection.execute("ALTER TABLE puzzles DROP COLUMN review_status")
+
+    with Store(db_path) as migrated:
+        assert migrated.list_puzzles("Alice")[0]["review_status"] == "new"

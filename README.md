@@ -12,6 +12,9 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Seleziona errori con una perdita configurabile in centipawn e occasioni di vittoria mancate; evita posizioni con mosse migliori di valore quasi equivalente.
 - Genera problemi con scacchiera, posizione di partenza, mossa e linea suggerite, oltre ai dati della partita d'origine.
 - Permette di risolvere ogni esercizio trascinando i pezzi sulla scacchiera interattiva e registra i tentativi.
+- Separa lo **Studio** dall'**Importa partite** e mostra la coda degli esercizi nella sidebar.
+- Gestisce i ripassi: una risposta errata imposta **Da rivedere 2**; le risposte corrette avanzano a **Da rivedere 1** e poi a **Risolto**. Gli esercizi risolti sono nascosti per impostazione predefinita.
+- Dopo ogni risposta mostra lo stato e la soluzione, quindi seleziona automaticamente il prossimo esercizio non risolto.
 - Salva partite, problemi e tentativi in SQLite sul dispositivo. Le analisi già eseguite vengono riutilizzate se PGN, eseguibile Stockfish e impostazioni non sono cambiati.
 - Consente di eliminare i dati locali associati a uno username.
 
@@ -32,9 +35,10 @@ Su Windows, fai doppio clic su `start_app.bat` oppure eseguilo da PowerShell:
 Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; ai successivi avvia direttamente Streamlit. Se preferisci avviare l'app manualmente da PowerShell, installa le dipendenze con `python -m pip install -e .` e avvia con `python -m streamlit run app.py`.
 
 1. Aprire l'indirizzo locale mostrato da Streamlit.
-2. Inserire lo username pubblico Chess.com, il numero di partite da esaminare, il percorso dell'eseguibile Stockfish e i parametri di analisi.
+2. Aprire **Importa partite**, inserire lo username pubblico Chess.com, il numero di partite da esaminare, il percorso dell'eseguibile Stockfish e i parametri di analisi.
 3. Premere **Importa e analizza**. L'avanzamento e gli errori di rete o del motore vengono mostrati nell'interfaccia.
-4. Selezionare un esercizio e trascinare un pezzo su una casella evidenziata; le mosse illegali non sono selezionabili. La linea suggerita compare dopo il tentativo. Per le promozioni dei pedoni si può scegliere il pezzo dal selettore che appare sulla scacchiera.
+4. In **Studio**, selezionare un esercizio dalla sidebar e trascinare un pezzo su una casella evidenziata; le mosse illegali non sono selezionabili. Dopo la risposta, l'app mostra l'esito e passa automaticamente al prossimo esercizio. Attivare **Mostra anche i risolti** per consultare i problemi completati.
+5. Se un pedone raggiunge l'ultima traversa, scegliere il pezzo dal selettore che appare sulla scacchiera.
 
 Il percorso del database è `%USERPROFILE%\.blunder-preventer\study.sqlite3`. È possibile personalizzare la cartella impostando `BLUNDER_PREVENTER_HOME` prima di avviare Streamlit. Il percorso dell'eseguibile può essere precompilato con `STOCKFISH_PATH`; rimane comunque modificabile dall'interfaccia.
 
@@ -69,10 +73,11 @@ Il progetto è distribuito secondo i termini in [LICENSE](./LICENSE). Le dipende
 
 ## Struttura
 
-- `app.py` — interfaccia Streamlit.
+- `app.py` — pagine Streamlit per lo studio e l'importazione.
+- `blunder_preventer/chessboard.py` — scacchiera interattiva drag-and-drop.
 - `blunder_preventer/chesscom.py` — client della Published Data API.
 - `blunder_preventer/analysis.py` — parsing PGN, analisi UCI e creazione problemi.
-- `blunder_preventer/storage.py` — database locale e storico dei tentativi.
+- `blunder_preventer/storage.py` — database locale, storico dei tentativi e stati di ripasso.
 - `tests/` — test unitari senza rete o motore scacchistico.
 
 ## Riferimenti

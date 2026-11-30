@@ -12,6 +12,13 @@ from .models import GameRecord, Puzzle
 class Store:
     """Manage a local database; callers own the store context."""
 
+    REVIEW_LABELS = {
+        "new": "Da risolvere",
+        "review_2": "Da rivedere 2",
+        "review_1": "Da rivedere 1",
+        "resolved": "Risolto",
+    }
+
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,6 +69,19 @@ class Store:
                 CREATE INDEX IF NOT EXISTS puzzles_username_idx ON puzzles(username);
                 CREATE INDEX IF NOT EXISTS attempts_puzzle_idx ON attempts(puzzle_id);
                 """
+            )
+        puzzle_columns = {
+            row["name"] for row in self.connection.execute("PRAGMA table_info(puzzles)")
+        }
+        if "review_status" not in puzzle_columns:
+            with self.connection:
+                self.connection.execute(
+                    "ALTER TABLE puzzles ADD COLUMN review_status TEXT NOT NULL DEFAULT 'new'"
+                )
+        with self.connection:
+            self.connection.execute(
+                "CREATE INDEX IF NOT EXISTS puzzles_review_status_idx "
+                "ON puzzles(username, review_status)"
             )
 
     def close(self) -> None:
@@ -178,18 +198,47 @@ class Store:
             FROM puzzles p LEFT JOIN attempts a ON a.puzzle_id = p.id
             WHERE p.username = ?
             GROUP BY p.id
-            ORDER BY p.played_at DESC, p.move_number
+            ORDER BY CASE p.review_status
+                        WHEN 'new' THEN 0
+                        WHEN 'review_2' THEN 1
+                        WHEN 'review_1' THEN 2
+                        ELSE 3
+                     END,
+                     p.played_at DESC, p.move_number
             """,
             (username.casefold(),),
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def save_attempt(self, puzzle_id: str, move_uci: str, is_correct: bool) -> None:
+    def save_attempt(self, puzzle_id: str, move_uci: str, is_correct: bool) -> str:
+        """Record an answer and return the updated spaced-review status."""
         with self.connection:
+            row = self.connection.execute(
+                "SELECT review_status FROM puzzles WHERE id = ?", (puzzle_id,)
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Esercizio non trovato: {puzzle_id}")
+            current_status = str(row["review_status"])
+            if current_status not in self.REVIEW_LABELS:
+                raise ValueError(f"Stato di ripasso non valido: {current_status}")
+            if not is_correct:
+                next_status = "review_2"
+            else:
+                next_status = {
+                    "new": "resolved",
+                    "review_2": "review_1",
+                    "review_1": "resolved",
+                    "resolved": "resolved",
+                }[current_status]
             self.connection.execute(
                 "INSERT INTO attempts (puzzle_id, move_uci, is_correct) VALUES (?, ?, ?)",
                 (puzzle_id, move_uci, int(is_correct)),
             )
+            self.connection.execute(
+                "UPDATE puzzles SET review_status = ? WHERE id = ?",
+                (next_status, puzzle_id),
+            )
+        return next_status
 
     def delete_user_data(self, username: str) -> None:
         with self.connection:
