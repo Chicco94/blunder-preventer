@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import chess
+import chess.engine
+
+from blunder_preventer.analysis import AnalysisError, analyze_game, analyze_games, classify_mistake
+from blunder_preventer.models import GameRecord
+
+
+class FakeEngine:
+    def analyse(self, board: chess.Board, limit: chess.engine.Limit, multipv: int = 1):
+        if board.fullmove_number == 1 and board.turn == chess.WHITE:
+            return [
+                {
+                    "score": chess.engine.PovScore(chess.engine.Cp(500), chess.WHITE),
+                    "pv": [
+                        chess.Move.from_uci("d2d4"),
+                        chess.Move.from_uci("d7d5"),
+                    ],
+                },
+                {
+                    "score": chess.engine.PovScore(chess.engine.Cp(150), chess.WHITE),
+                    "pv": [chess.Move.from_uci("e2e4")],
+                },
+            ]
+        return {"score": chess.engine.PovScore(chess.engine.Cp(0), chess.WHITE)}
+
+
+def test_classifies_large_loss_and_missed_winning_position() -> None:
+    assert classify_mistake(500, 0, 200) == "missed_win"
+    assert classify_mistake(100, -200, 200) == "blunder"
+    assert classify_mistake(300, 150, 200) is None
+
+
+def test_analyze_game_creates_a_puzzle_for_the_user_move() -> None:
+    game = GameRecord(
+        url="https://www.chess.com/game/live/1",
+        pgn='[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n1. e4 e5 1-0',
+        white="Alice",
+        black="Bob",
+        end_time=1_700_000_000,
+        time_class="rapid",
+        result="win",
+    )
+
+    puzzles = analyze_game(game, "alice", FakeEngine(), depth=10, threshold_cp=200)
+
+    assert len(puzzles) == 1
+    puzzle = puzzles[0]
+    assert puzzle.move_number == 1
+    assert puzzle.side_to_move == "white"
+    assert puzzle.best_move == "d2d4"
+    assert puzzle.played_move == "e2e4"
+    assert puzzle.category == "missed_win"
+    assert puzzle.solution[0] == "d4"
+
+
+def test_analyze_game_ignores_close_alternative_moves() -> None:
+    class AmbiguousEngine(FakeEngine):
+        def analyse(self, board: chess.Board, limit: chess.engine.Limit, multipv: int = 1):
+            result = super().analyse(board, limit, multipv)
+            if board.fullmove_number == 1 and board.turn == chess.WHITE:
+                result[1]["score"] = chess.engine.PovScore(chess.engine.Cp(480), chess.WHITE)
+            return result
+
+    game = GameRecord(
+        url="game",
+        pgn='[White "Alice"]\n[Black "Bob"]\n\n1. e4 e5 *',
+        white="Alice",
+        black="Bob",
+        end_time=1,
+        time_class="rapid",
+        result="*",
+    )
+    assert analyze_game(game, "Alice", AmbiguousEngine(), 10, 200) == []
+
+
+def test_analyze_game_rejects_unsupported_variants() -> None:
+    game = GameRecord(
+        url="game",
+        pgn='[White "Alice"]\n[Black "Bob"]\n[Variant "Chess960"]\n\n1. e4 *',
+        white="Alice",
+        black="Bob",
+        end_time=1,
+        time_class="rapid",
+        result="*",
+    )
+    try:
+        analyze_game(game, "Alice", FakeEngine(), 10, 200)
+    except AnalysisError as exc:
+        assert "variante non supportata" in str(exc)
+    else:
+        raise AssertionError("Expected unsupported variant to fail")
+
+
+def test_analyze_games_does_not_start_engine_for_empty_game_list() -> None:
+    assert analyze_games([], "Alice", "missing-stockfish", 10, 200) == []
