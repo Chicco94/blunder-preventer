@@ -11,28 +11,13 @@ import chess
 import streamlit as st
 
 from blunder_preventer.analysis import AnalysisError, analyze_games
+from blunder_preventer.chessboard import render_chessboard, resolve_drag_move
 from blunder_preventer.chesscom import ChessComError, fetch_recent_games, validate_username
 from blunder_preventer.models import Puzzle
 from blunder_preventer.storage import Store
 
 APP_DIR = Path(os.environ.get("BLUNDER_PREVENTER_HOME", Path.home() / ".blunder-preventer"))
 DB_PATH = APP_DIR / "study.sqlite3"
-
-
-def _parse_move(board: chess.Board, value: str) -> chess.Move:
-    value = value.strip()
-    try:
-        return board.parse_san(value)
-    except ValueError:
-        try:
-            move = chess.Move.from_uci(value)
-        except ValueError as exc:
-            raise ValueError(
-                "Mossa non riconosciuta. Inserisci SAN (es. Nf3) o UCI (es. g1f3)."
-            ) from exc
-        if move not in board.legal_moves:
-            raise ValueError("La mossa inserita non è legale in questa posizione.")
-        return move
 
 
 def _run_analysis(
@@ -149,27 +134,35 @@ def _show_puzzle(store: Store, puzzles: list[dict[str, object]]) -> None:
         f"{datetime.fromtimestamp(int(puzzle['played_at'])).date()} · "
         f"Risultato: {puzzle['result']}"
     )
-    st.code(board.unicode(borders=True), language=None)
-    st.write(f"Tocca al **{'Bianco' if board.turn else 'Nero'}**. Trova la mossa migliore.")
-    with st.form(f"answer-{puzzle['id']}"):
-        move_input = st.text_input("La tua mossa (notazione SAN o UCI)")
-        submitted = st.form_submit_button("Verifica mossa")
-    if submitted:
+    side_to_move = "Bianco" if board.turn else "Nero"
+    st.write(f"Muovi il **{side_to_move}**: trascina un pezzo su una casella evidenziata.")
+    st.caption(
+        "Se un pedone raggiunge l'ultima traversa, scegli il pezzo dal selettore."
+    )
+    result = render_chessboard(str(puzzle["fen"]), key=f"chessboard-{puzzle['id']}")
+    move_data = result.get("move")
+    nonce = move_data.get("nonce") if isinstance(move_data, dict) else None
+    processed_key = f"processed-move-{puzzle['id']}"
+    feedback_key = f"answer-feedback-{puzzle['id']}"
+    if nonce and nonce != st.session_state.get(processed_key):
+        st.session_state[processed_key] = nonce
         try:
-            move = _parse_move(board, move_input)
+            move = resolve_drag_move(str(puzzle["fen"]), move_data)
             is_correct = move == chess.Move.from_uci(str(puzzle["best_move"]))
             store.save_attempt(str(puzzle["id"]), move.uci(), is_correct)
-            st.session_state[f"answered-{puzzle['id']}"] = True
-            if is_correct:
-                st.success("Corretto! Hai trovato la mossa migliore.")
-            else:
-                best_move = chess.Move.from_uci(str(puzzle["best_move"]))
-                st.error(
-                    f"Non è la mossa migliore. La soluzione era **{board.san(best_move)}**."
-                )
+            st.session_state[feedback_key] = "correct" if is_correct else "incorrect"
         except ValueError as exc:
-            st.error(str(exc))
-    if st.session_state.get(f"answered-{puzzle['id']}"):
+            st.session_state[feedback_key] = str(exc)
+
+    feedback = st.session_state.get(feedback_key)
+    if feedback == "correct":
+        st.success("Corretto! Hai trovato la mossa migliore.")
+    elif feedback == "incorrect":
+        best_move = chess.Move.from_uci(str(puzzle["best_move"]))
+        st.error(f"Non è la mossa migliore. La soluzione era **{board.san(best_move)}**.")
+    elif isinstance(feedback, str):
+        st.warning(feedback)
+    if feedback in {"correct", "incorrect"}:
         solution = json.loads(str(puzzle["solution"]))
         st.write("Linea suggerita: " + " ".join(solution))
 

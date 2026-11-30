@@ -12,7 +12,7 @@ if not exist ".venv\Scripts\python.exe" (
     )
 )
 
-".venv\Scripts\python.exe" -c "import chess, streamlit" >nul 2>nul
+".venv\Scripts\python.exe" -c "import chess, streamlit.components.v2" >nul 2>nul
 if errorlevel 1 (
     echo Installo le dipendenze dell'app...
     ".venv\Scripts\python.exe" -m pip install -e .

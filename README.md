@@ -11,7 +11,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Analizza le posizioni con un eseguibile Stockfish locale, tramite UCI e `python-chess`.
 - Seleziona errori con una perdita configurabile in centipawn e occasioni di vittoria mancate; evita posizioni con mosse migliori di valore quasi equivalente.
 - Genera problemi con scacchiera, posizione di partenza, mossa e linea suggerite, oltre ai dati della partita d'origine.
-- Permette di inserire la mossa in notazione SAN o UCI e registra i tentativi.
+- Permette di risolvere ogni esercizio trascinando i pezzi sulla scacchiera interattiva e registra i tentativi.
 - Salva partite, problemi e tentativi in SQLite sul dispositivo. Le analisi già eseguite vengono riutilizzate se PGN, eseguibile Stockfish e impostazioni non sono cambiati.
 - Consente di eliminare i dati locali associati a uno username.
 
@@ -34,7 +34,7 @@ Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; a
 1. Aprire l'indirizzo locale mostrato da Streamlit.
 2. Inserire lo username pubblico Chess.com, il numero di partite da esaminare, il percorso dell'eseguibile Stockfish e i parametri di analisi.
 3. Premere **Importa e analizza**. L'avanzamento e gli errori di rete o del motore vengono mostrati nell'interfaccia.
-4. Selezionare un esercizio, inserire la mossa in SAN (ad esempio `Nf3`) o UCI (ad esempio `g1f3`) e verificarla. La linea suggerita compare dopo il tentativo.
+4. Selezionare un esercizio e trascinare un pezzo su una casella evidenziata; le mosse illegali non sono selezionabili. La linea suggerita compare dopo il tentativo. Per le promozioni dei pedoni si può scegliere il pezzo dal selettore che appare sulla scacchiera.
 
 Il percorso del database è `%USERPROFILE%\.blunder-preventer\study.sqlite3`. È possibile personalizzare la cartella impostando `BLUNDER_PREVENTER_HOME` prima di avviare Streamlit. Il percorso dell'eseguibile può essere precompilato con `STOCKFISH_PATH`; rimane comunque modificabile dall'interfaccia.
 
@@ -61,7 +61,7 @@ Se le due linee principali differiscono meno di 50 centipawn, la posizione non v
 - PGN, analisi e tentativi restano nel database SQLite locale. Usa l'azione **Elimina tutte le partite e gli esercizi** per cancellare i dati di uno username.
 - L'importazione rispetta la Published Data API e introduce una breve pausa tra le richieste agli archivi mensili. Errori HTTP, profili non disponibili e limiti API vengono segnalati.
 - Sono disponibili solo le partite rese pubbliche e raggiungibili tramite gli archivi Chess.com. Partite private o PGN non validi non possono essere trasformati in esercizi.
-- Per l'MVP la scacchiera è mostrata in caratteri Unicode; la risposta si inserisce come mossa SAN o UCI.
+- La scacchiera interattiva è costruita con il componente Streamlit v2 e non richiede servizi JavaScript esterni. Le promozioni offrono la scelta tra donna, torre, alfiere e cavallo.
 
 ## Licenze
 
