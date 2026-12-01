@@ -15,6 +15,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Separa lo **Studio** dall'**Importa partite** e mostra la coda degli esercizi nella sidebar.
 - Gestisce i ripassi: una risposta errata imposta **Da rivedere 2**; le risposte corrette avanzano a **Da rivedere 1** e poi a **Risolto**. Gli esercizi risolti sono nascosti per impostazione predefinita.
 - Dopo ogni risposta mostra lo stato e seleziona automaticamente il prossimo esercizio non risolto. La mossa migliore e la linea di soluzione restano nascoste per default e possono essere abilitate nelle preferenze.
+- Mostra un feedback temporaneo sulla scacchiera (check verde, errore rosso o avviso giallo) e le icone di ripasso nella sidebar; sotto la scacchiera confronta le valutazioni Stockfish della mossa giocata e della migliore, in centipawn.
 - Ricorda l'ultimo username Chess.com e il percorso Stockfish. Le partite già archiviate vengono saltate ai successivi import, a meno di attivare **Forza import partite già a DB**.
 - Visualizza i dettagli della partita sotto la scacchiera, in un pannello espandibile.
 - Può mostrare sulla scacchiera una freccia rossa sulla mossa giocata nella partita originale; l'opzione è configurabile nelle preferenze e disattivata per default.

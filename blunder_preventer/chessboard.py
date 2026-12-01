@@ -79,6 +79,23 @@ _CSS = """
   height: calc(100% - 4px);
   pointer-events: none;
 }
+.bp-feedback {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 4;
+  width: 30%;
+  height: 30%;
+  opacity: 0.82;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: bp-feedback-fade 1s ease-out forwards;
+}
+@keyframes bp-feedback-fade {
+  0% { opacity: 0.82; transform: translate(-50%, -50%) scale(1); }
+  70% { opacity: 0.72; transform: translate(-50%, -50%) scale(1.08); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.9); }
+}
 .bp-drag-ghost {
   position: fixed;
   z-index: 9999;
@@ -184,6 +201,90 @@ export default function(component) {
       svg.appendChild(line);
       board.appendChild(svg);
     }
+  }
+
+  const feedbackStyles = {
+    success: {
+      fill: "#25a55b",
+      shapes: [[
+        "path",
+        {
+          d: "M25 50l16 16 31-34",
+          fill: "none",
+          stroke: "#fff",
+          "stroke-width": 9,
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+        },
+      ]],
+      background: "circle",
+    },
+    error: {
+      fill: "#df3b3b",
+      shapes: [[
+        "path",
+        {
+          d: "M34 34l28 28M62 34L34 62",
+          fill: "none",
+          stroke: "#fff",
+          "stroke-width": 9,
+          "stroke-linecap": "round",
+        },
+      ]],
+      background: "circle",
+    },
+    warning: {
+      fill: "#f0bb32",
+      shapes: [
+        [
+          "path",
+          {
+            d: "M48 13L88 82H8z",
+            fill: "#f0bb32",
+            stroke: "#fff",
+            "stroke-width": 4,
+            "stroke-linejoin": "round",
+          },
+        ],
+        [
+          "path",
+          {
+            d: "M48 36v23M48 70v1",
+            fill: "none",
+            stroke: "#513d05",
+            "stroke-width": 8,
+            "stroke-linecap": "round",
+          },
+        ],
+      ],
+      background: null,
+    },
+  };
+  const feedbackStyle = feedbackStyles[data.feedback];
+  if (feedbackStyle) {
+    const feedback = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    feedback.classList.add("bp-feedback");
+    feedback.setAttribute("viewBox", "0 0 96 96");
+    feedback.setAttribute("aria-hidden", "true");
+    if (feedbackStyle.background) {
+      const background = document.createElementNS(feedback.namespaceURI, feedbackStyle.background);
+      background.setAttribute("cx", "48");
+      background.setAttribute("cy", "48");
+      background.setAttribute("r", "43");
+      background.setAttribute("fill", feedbackStyle.fill);
+      background.setAttribute("stroke", "#fff");
+      background.setAttribute("stroke-width", "4");
+      feedback.appendChild(background);
+    }
+    for (const [tag, attributes] of feedbackStyle.shapes) {
+      const shape = document.createElementNS(feedback.namespaceURI, tag);
+      for (const [attribute, value] of Object.entries(attributes)) {
+        shape.setAttribute(attribute, value);
+      }
+      feedback.appendChild(shape);
+    }
+    board.appendChild(feedback);
+    window.setTimeout(() => feedback.remove(), 1000);
   }
 
   const moveTargets = new Map();
@@ -326,12 +427,14 @@ _CHESSBOARD = components.component(
 
 
 def build_board_data(
-    fen: str, *, move_arrow: chess.Move | None = None
+    fen: str, *, move_arrow: chess.Move | None = None, feedback: str | None = None
 ) -> dict[str, object]:
     """Create a display and legal-move payload from a chess position."""
     board = chess.Board(fen)
     if move_arrow is not None and move_arrow not in board.legal_moves:
         raise ValueError("La mossa da mostrare sulla scacchiera non è legale.")
+    if feedback not in {None, "success", "error", "warning"}:
+        raise ValueError("Tipo di feedback sulla scacchiera non valido.")
     ranks = range(7, -1, -1) if board.turn == chess.WHITE else range(8)
     files = range(8) if board.turn == chess.WHITE else range(7, -1, -1)
     squares: list[dict[str, object]] = []
@@ -374,6 +477,7 @@ def build_board_data(
             if move_arrow is not None
             else None
         ),
+        "feedback": feedback,
         "piece_images": _PIECE_IMAGES,
         "turn": "white" if board.turn else "black",
     }
@@ -402,11 +506,15 @@ def resolve_drag_move(fen: str, move_data: object) -> chess.Move:
 
 
 def render_chessboard(
-    fen: str, *, key: str, move_arrow: chess.Move | None = None
+    fen: str,
+    *,
+    key: str,
+    move_arrow: chess.Move | None = None,
+    feedback: str | None = None,
 ):
     """Mount the interactive board and return its latest move event."""
     return _CHESSBOARD(
-        data=build_board_data(fen, move_arrow=move_arrow),
+        data=build_board_data(fen, move_arrow=move_arrow, feedback=feedback),
         default={"move": None},
         key=key,
         on_move_change=lambda: None,

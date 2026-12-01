@@ -1,8 +1,30 @@
 from __future__ import annotations
 
-from app import _games_to_import, _next_pending_puzzle_id, _visible_puzzles
+from app import (
+    _feedback_for_status,
+    _games_to_import,
+    _next_pending_puzzle_id,
+    _puzzle_label,
+    _visible_puzzles,
+)
 from blunder_preventer.models import GameRecord
 from blunder_preventer.storage import Store
+
+
+def test_review_statuses_use_icons_in_sidebar_labels() -> None:
+    base = {"side_to_move": "white", "black": "Bob", "move_number": 12}
+
+    assert _puzzle_label({**base, "review_status": "new"}) == "Da risolvere · vs Bob · mossa 12"
+    assert _puzzle_label({**base, "review_status": "review_2"}) == "❌ · vs Bob · mossa 12"
+    assert _puzzle_label({**base, "review_status": "review_1"}) == "⚠️ · vs Bob · mossa 12"
+    assert _puzzle_label({**base, "review_status": "resolved"}) == "✅ · vs Bob · mossa 12"
+
+
+def test_feedback_icon_tracks_review_status() -> None:
+    assert _feedback_for_status("resolved") == "success"
+    assert _feedback_for_status("review_2") == "error"
+    assert _feedback_for_status("review_1") == "warning"
+    assert _feedback_for_status("new") is None
 
 
 def test_solved_exercises_are_hidden_by_default() -> None:

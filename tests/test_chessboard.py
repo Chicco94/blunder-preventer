@@ -14,6 +14,7 @@ def test_board_data_includes_piece_art_and_only_legal_moves() -> None:
     assert data["squares"][0]["piece"] == "bR"
     assert data["piece_images"]["bR"].startswith("data:image/svg+xml;base64,")
     assert data["move_arrow"] is None
+    assert data["feedback"] is None
     assert {"from": "e2", "to": "e4", "promotion": None} in data["legal_moves"]
     assert not any(
         move["from"] == "e2" and move["to"] == "e5" for move in data["legal_moves"]
@@ -52,6 +53,16 @@ def test_board_data_orients_played_move_arrow_with_black_at_the_bottom() -> None
 def test_board_data_rejects_illegal_played_move_arrow() -> None:
     with pytest.raises(ValueError, match="non è legale"):
         build_board_data(chess.STARTING_FEN, move_arrow=chess.Move.from_uci("e2e5"))
+
+
+@pytest.mark.parametrize("feedback", ["success", "error", "warning"])
+def test_board_data_includes_feedback_icon(feedback: str) -> None:
+    assert build_board_data(chess.STARTING_FEN, feedback=feedback)["feedback"] == feedback
+
+
+def test_board_data_rejects_unknown_feedback_icon() -> None:
+    with pytest.raises(ValueError, match="feedback"):
+        build_board_data(chess.STARTING_FEN, feedback="unknown")
 
 
 def test_drag_move_is_validated_against_the_position() -> None:
