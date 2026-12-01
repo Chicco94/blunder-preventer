@@ -212,11 +212,6 @@ def _show_puzzle(
 ) -> None:
     board = chess.Board(str(puzzle["fen"]))
     played_move = chess.Move.from_uci(str(puzzle["played_move"]))
-    side_to_move = "Bianco" if board.turn else "Nero"
-    st.write(f"Muovi il **{side_to_move}**: trascina un pezzo su una casella evidenziata.")
-    st.caption(
-        "Se un pedone raggiunge l'ultima traversa, scegli il pezzo dal selettore."
-    )
     result = render_chessboard(
         str(puzzle["fen"]),
         key=f"chessboard-{puzzle['id']}",
