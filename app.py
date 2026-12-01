@@ -208,16 +208,21 @@ def _show_puzzle(
     store: Store,
     puzzle: dict[str, object],
     puzzles: list[dict[str, object]],
+    show_played_move_arrow: bool = False,
 ) -> None:
     board = chess.Board(str(puzzle["fen"]))
+    played_move = chess.Move.from_uci(str(puzzle["played_move"]))
     side_to_move = "Bianco" if board.turn else "Nero"
     st.write(f"Muovi il **{side_to_move}**: trascina un pezzo su una casella evidenziata.")
     st.caption(
         "Se un pedone raggiunge l'ultima traversa, scegli il pezzo dal selettore."
     )
-    result = render_chessboard(str(puzzle["fen"]), key=f"chessboard-{puzzle['id']}")
+    result = render_chessboard(
+        str(puzzle["fen"]),
+        key=f"chessboard-{puzzle['id']}",
+        move_arrow=played_move if show_played_move_arrow else None,
+    )
     with st.expander("Informazioni partita", expanded=False):
-        played_move = chess.Move.from_uci(str(puzzle["played_move"]))
         st.write(f"**Partita:** {puzzle['white']} – {puzzle['black']}")
         st.write(
             f"**Data:** {datetime.fromtimestamp(int(puzzle['played_at'])).date()} · "
@@ -276,6 +281,23 @@ def _show_study() -> None:
                     help="Disattivata per non rivelare la soluzione dopo ogni tentativo.",
                 )
                 store.set_setting("show_best_move", str(show_best_move).lower())
+                stored_show_played_move = (
+                    store.get_setting("show_played_move_arrow", "false") == "true"
+                )
+                st.session_state.setdefault(
+                    "show-played-move-arrow", stored_show_played_move
+                )
+                show_played_move_arrow = st.checkbox(
+                    "Mostra la freccia della mossa giocata",
+                    key="show-played-move-arrow",
+                    help=(
+                        "Disegna in rosso sulla scacchiera la mossa fatta "
+                        "nella partita originale."
+                    ),
+                )
+                store.set_setting(
+                    "show_played_move_arrow", str(show_played_move_arrow).lower()
+                )
             puzzles = store.list_puzzles(str(username))
             show_solved = st.sidebar.checkbox(
                 "Mostra anche i risolti", value=False, key="show-solved"
@@ -347,7 +369,9 @@ def _show_study() -> None:
                 selected_puzzle = next(
                     puzzle for puzzle in visible if str(puzzle["id"]) == selected_id
                 )
-                _show_puzzle(store, selected_puzzle, puzzles)
+                _show_puzzle(
+                    store, selected_puzzle, puzzles, show_played_move_arrow
+                )
 
             with st.sidebar.expander("Dati locali"):
                 st.caption(f"Archivio: {DB_PATH}")

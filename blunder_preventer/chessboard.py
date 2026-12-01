@@ -70,6 +70,15 @@ _CSS = """
   pointer-events: none;
 }
 .bp-piece.bp-dragging { opacity: 0.25; }
+.bp-move-arrow {
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  left: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  pointer-events: none;
+}
 .bp-drag-ghost {
   position: fixed;
   z-index: 9999;
@@ -135,6 +144,46 @@ export default function(component) {
       cell.appendChild(piece);
     }
     board.appendChild(cell);
+  }
+
+  if (data.move_arrow) {
+    const squareOrder = new Map(data.squares.map((square, index) => [square.name, index]));
+    const from = squareOrder.get(data.move_arrow.from);
+    const to = squareOrder.get(data.move_arrow.to);
+    if (from !== undefined && to !== undefined) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.classList.add("bp-move-arrow");
+      svg.setAttribute("viewBox", "0 0 8 8");
+      svg.setAttribute("preserveAspectRatio", "none");
+      svg.setAttribute("aria-hidden", "true");
+      const defs = document.createElementNS(svg.namespaceURI, "defs");
+      const marker = document.createElementNS(svg.namespaceURI, "marker");
+      marker.setAttribute("id", "bp-move-arrowhead");
+      marker.setAttribute("viewBox", "0 0 10 10");
+      marker.setAttribute("refX", "8");
+      marker.setAttribute("refY", "5");
+      marker.setAttribute("markerWidth", "6");
+      marker.setAttribute("markerHeight", "6");
+      marker.setAttribute("orient", "auto");
+      const arrowhead = document.createElementNS(svg.namespaceURI, "path");
+      arrowhead.setAttribute("d", "M 0 0 L 10 5 L 0 10 z");
+      arrowhead.setAttribute("fill", "#e53935");
+      marker.appendChild(arrowhead);
+      defs.appendChild(marker);
+      svg.appendChild(defs);
+      const line = document.createElementNS(svg.namespaceURI, "line");
+      line.setAttribute("x1", `${from % 8 + 0.5}`);
+      line.setAttribute("y1", `${Math.floor(from / 8) + 0.5}`);
+      line.setAttribute("x2", `${to % 8 + 0.5}`);
+      line.setAttribute("y2", `${Math.floor(to / 8) + 0.5}`);
+      line.setAttribute("stroke", "#e53935");
+      line.setAttribute("stroke-width", "0.12");
+      line.setAttribute("stroke-linecap", "round");
+      line.setAttribute("opacity", "0.82");
+      line.setAttribute("marker-end", "url(#bp-move-arrowhead)");
+      svg.appendChild(line);
+      board.appendChild(svg);
+    }
   }
 
   const moveTargets = new Map();
@@ -276,9 +325,13 @@ _CHESSBOARD = components.component(
 )
 
 
-def build_board_data(fen: str) -> dict[str, object]:
+def build_board_data(
+    fen: str, *, move_arrow: chess.Move | None = None
+) -> dict[str, object]:
     """Create a display and legal-move payload from a chess position."""
     board = chess.Board(fen)
+    if move_arrow is not None and move_arrow not in board.legal_moves:
+        raise ValueError("La mossa da mostrare sulla scacchiera non è legale.")
     ranks = range(7, -1, -1) if board.turn == chess.WHITE else range(8)
     files = range(8) if board.turn == chess.WHITE else range(7, -1, -1)
     squares: list[dict[str, object]] = []
@@ -313,6 +366,14 @@ def build_board_data(fen: str) -> dict[str, object]:
     return {
         "squares": squares,
         "legal_moves": legal_moves,
+        "move_arrow": (
+            {
+                "from": chess.square_name(move_arrow.from_square),
+                "to": chess.square_name(move_arrow.to_square),
+            }
+            if move_arrow is not None
+            else None
+        ),
         "piece_images": _PIECE_IMAGES,
         "turn": "white" if board.turn else "black",
     }
@@ -340,10 +401,12 @@ def resolve_drag_move(fen: str, move_data: object) -> chess.Move:
     return move
 
 
-def render_chessboard(fen: str, *, key: str):
+def render_chessboard(
+    fen: str, *, key: str, move_arrow: chess.Move | None = None
+):
     """Mount the interactive board and return its latest move event."""
     return _CHESSBOARD(
-        data=build_board_data(fen),
+        data=build_board_data(fen, move_arrow=move_arrow),
         default={"move": None},
         key=key,
         on_move_change=lambda: None,

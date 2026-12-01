@@ -13,6 +13,7 @@ def test_board_data_includes_piece_art_and_only_legal_moves() -> None:
     assert data["squares"][0]["name"] == "a8"
     assert data["squares"][0]["piece"] == "bR"
     assert data["piece_images"]["bR"].startswith("data:image/svg+xml;base64,")
+    assert data["move_arrow"] is None
     assert {"from": "e2", "to": "e4", "promotion": None} in data["legal_moves"]
     assert not any(
         move["from"] == "e2" and move["to"] == "e5" for move in data["legal_moves"]
@@ -28,6 +29,29 @@ def test_black_to_move_sees_its_pieces_at_the_bottom() -> None:
     assert data["squares"][0]["piece"] == "wR"
     assert data["squares"][56]["name"] == "h8"
     assert data["squares"][56]["piece"] == "bR"
+
+
+def test_board_data_includes_played_move_arrow_when_enabled() -> None:
+    data = build_board_data(
+        chess.STARTING_FEN, move_arrow=chess.Move.from_uci("e2e4")
+    )
+
+    assert data["move_arrow"] == {"from": "e2", "to": "e4"}
+
+
+def test_board_data_orients_played_move_arrow_with_black_at_the_bottom() -> None:
+    board = chess.Board()
+    board.push_san("e4")
+    data = build_board_data(board.fen(), move_arrow=chess.Move.from_uci("e7e5"))
+
+    assert data["move_arrow"] == {"from": "e7", "to": "e5"}
+    assert data["squares"][51]["name"] == "e7"
+    assert data["squares"][35]["name"] == "e5"
+
+
+def test_board_data_rejects_illegal_played_move_arrow() -> None:
+    with pytest.raises(ValueError, match="non è legale"):
+        build_board_data(chess.STARTING_FEN, move_arrow=chess.Move.from_uci("e2e5"))
 
 
 def test_drag_move_is_validated_against_the_position() -> None:
