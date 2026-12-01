@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
+import base64
+from pathlib import Path
+
 import chess
 import streamlit.components.v2 as components
 
-PIECE_SYMBOLS = {
-    "P": "♙",
-    "N": "♘",
-    "B": "♗",
-    "R": "♖",
-    "Q": "♕",
-    "K": "♔",
-    "p": "♟",
-    "n": "♞",
-    "b": "♝",
-    "r": "♜",
-    "q": "♛",
-    "k": "♚",
+_PIECE_ASSET_DIR = Path(__file__).parent / "assets" / "chessnut"
+_PIECE_IMAGES = {
+    f"{color}{piece}": (
+        "data:image/svg+xml;base64,"
+        + base64.b64encode(
+            (_PIECE_ASSET_DIR / f"{color}{piece}.svg").read_bytes()
+        ).decode("ascii")
+    )
+    for color in ("w", "b")
+    for piece in ("K", "Q", "R", "B", "N", "P")
 }
 
 _HTML = '<div class="bp-board" role="grid" aria-label="Scacchiera"></div>'
@@ -63,21 +63,20 @@ _CSS = """
 }
 .bp-piece {
   z-index: 1;
-  color: #171717;
-  font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif;
+  width: 90%;
+  height: 90%;
+  object-fit: contain;
   cursor: grab;
-  -webkit-text-stroke: 0.6px #fff;
+  pointer-events: none;
 }
-.bp-piece.bp-black { color: #171717; -webkit-text-stroke: 0.5px #fff; }
-.bp-piece.bp-white { color: #fff; -webkit-text-stroke: 1.2px #171717; }
 .bp-piece.bp-dragging { opacity: 0.25; }
 .bp-drag-ghost {
   position: fixed;
   z-index: 9999;
+  width: 3.5rem;
+  height: 3.5rem;
   pointer-events: none;
-  font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif;
-  font-size: 3.5rem;
-  line-height: 1;
+  object-fit: contain;
   transform: translate(-50%, -50%);
   filter: drop-shadow(0 2px 2px #0008);
 }
@@ -100,11 +99,9 @@ _CSS = """
   border: 0;
   border-radius: 0.25rem;
   background: transparent;
-  color: var(--st-text-color, #222);
-  font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif;
-  font-size: 2.25rem;
   cursor: pointer;
 }
+.bp-promotion-picker img { width: 2.5rem; height: 2.5rem; object-fit: contain; }
 .bp-promotion-picker button:hover,
 .bp-promotion-picker button:focus-visible { background: #77955666; }
 .bp-board-help {
@@ -130,9 +127,10 @@ export default function(component) {
     cell.setAttribute("role", "gridcell");
     cell.setAttribute("aria-label", square.label);
     if (square.piece) {
-      const piece = document.createElement("span");
-      piece.className = `bp-piece ${square.piece.color}`;
-      piece.textContent = square.piece.symbol;
+      const piece = document.createElement("img");
+      piece.className = "bp-piece";
+      piece.src = data.piece_images[square.piece];
+      piece.alt = "";
       piece.draggable = false;
       cell.appendChild(piece);
     }
@@ -168,14 +166,17 @@ export default function(component) {
     promotionPicker.className = "bp-promotion-picker";
     promotionPicker.setAttribute("role", "group");
     promotionPicker.setAttribute("aria-label", "Scegli il pezzo per la promozione");
-    const pieceSymbols = data.turn === "white"
-      ? { q: "♕", r: "♖", b: "♗", n: "♘" }
-      : { q: "♛", r: "♜", b: "♝", n: "♞" };
+    const pieceCodes = data.turn === "white"
+      ? { q: "wQ", r: "wR", b: "wB", n: "wN" }
+      : { q: "bQ", r: "bR", b: "bB", n: "bN" };
     for (const promotion of options) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.promotion = promotion;
-      button.textContent = pieceSymbols[promotion];
+      const piece = document.createElement("img");
+      piece.src = data.piece_images[pieceCodes[promotion]];
+      piece.alt = "";
+      button.appendChild(piece);
       button.setAttribute("aria-label", {
         q: "Promuovi a donna", r: "Promuovi a torre",
         b: "Promuovi ad alfiere", n: "Promuovi a cavallo"
@@ -221,11 +222,9 @@ export default function(component) {
       cell.classList.add("bp-target");
       if (cell.querySelector(".bp-piece")) cell.classList.add("bp-capture");
     }
-    ghost = document.createElement("div");
+    ghost = document.createElement("img");
     ghost.className = "bp-drag-ghost";
-    ghost.textContent = source.querySelector(".bp-piece").textContent;
-    const pieceColor = data.squares.find((item) => item.name === draggedFrom).piece.color;
-    ghost.style.color = pieceColor === "bp-white" ? "#fff" : "#171717";
+    ghost.src = source.querySelector(".bp-piece").src;
     parentElement.appendChild(ghost);
     ghost.style.left = `${event.clientX}px`;
     ghost.style.top = `${event.clientY}px`;
@@ -289,11 +288,7 @@ def build_board_data(fen: str) -> dict[str, object]:
             piece = board.piece_at(square_index)
             piece_data = None
             if piece:
-                symbol = piece.symbol()
-                piece_data = {
-                    "symbol": PIECE_SYMBOLS[symbol],
-                    "color": "bp-white" if piece.color else "bp-black",
-                }
+                piece_data = f"{'w' if piece.color else 'b'}{piece.symbol().upper()}"
             squares.append(
                 {
                     "name": chess.square_name(square_index),
@@ -318,6 +313,7 @@ def build_board_data(fen: str) -> dict[str, object]:
     return {
         "squares": squares,
         "legal_moves": legal_moves,
+        "piece_images": _PIECE_IMAGES,
         "turn": "white" if board.turn else "black",
     }
 

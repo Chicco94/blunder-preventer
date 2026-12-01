@@ -21,6 +21,9 @@ dev = ["pytest>=8.0", "ruff>=0.6"]
 py-modules = ["app"]
 packages = ["blunder_preventer"]
 
+[tool.setuptools.package-data]
+blunder_preventer = ["assets/chessnut/*.svg", "assets/chessnut/*.txt"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
