@@ -114,17 +114,21 @@ def _run_analysis(
         st.error(str(exc))
     except OSError as exc:
         status.update(label="Impossibile salvare i dati", state="error")
-        st.error(f"Errore di accesso ai dati locali: {exc}")
+        st.error(f"Errore di accesso al database: {exc}")
 
 
 def _show_settings() -> str | None:
     st.subheader("Impostazioni di importazione")
-    with Store(DB_PATH) as store:
-        st.session_state.setdefault("username", store.get_setting("last_username"))
-        st.session_state.setdefault(
-            "stockfish-path",
-            store.get_setting("stockfish_path", os.environ.get("STOCKFISH_PATH", "")),
-        )
+    try:
+        with Store(DB_PATH) as store:
+            st.session_state.setdefault("username", store.get_setting("last_username"))
+            st.session_state.setdefault(
+                "stockfish-path",
+                store.get_setting("stockfish_path", os.environ.get("STOCKFISH_PATH", "")),
+            )
+    except OSError as exc:
+        st.error(f"Impossibile accedere al database: {exc}")
+        return None
     with st.form("analysis-settings"):
         username_input = st.text_input("Username Chess.com", key="username")
         game_count = st.number_input("Partite recenti", min_value=1, max_value=100, value=10)
@@ -153,9 +157,13 @@ def _show_settings() -> str | None:
         elif not engine_path.strip():
             st.error("Seleziona il percorso dell'eseguibile Stockfish.")
         else:
-            with Store(DB_PATH) as store:
-                store.set_setting("last_username", username)
-                store.set_setting("stockfish_path", engine_path.strip())
+            try:
+                with Store(DB_PATH) as store:
+                    store.set_setting("last_username", username)
+                    store.set_setting("stockfish_path", engine_path.strip())
+            except OSError as exc:
+                st.error(f"Impossibile accedere al database: {exc}")
+                return username
             _run_analysis(
                 username,
                 int(game_count),
@@ -397,7 +405,12 @@ def _show_study() -> None:
                 )
 
             with st.sidebar.expander("Dati locali"):
-                st.caption(f"Archivio: {DB_PATH}")
+                location = (
+                    "PostgreSQL (DATABASE_URL)"
+                    if store.backend == "postgres"
+                    else str(DB_PATH)
+                )
+                st.caption(f"Archivio: {location}")
                 if st.button(
                     "Elimina tutte le partite e gli esercizi",
                     type="secondary",
@@ -410,7 +423,7 @@ def _show_study() -> None:
                     st.success("Dati eliminati.")
                     st.rerun()
     except (OSError, ValueError) as exc:
-        st.error(f"Impossibile accedere all'archivio locale: {exc}")
+        st.error(f"Impossibile accedere al database: {exc}")
 
 
 def study_page() -> None:

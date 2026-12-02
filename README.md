@@ -20,7 +20,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Visualizza i dettagli della partita sotto la scacchiera, in un pannello espandibile.
 - Può mostrare sulla scacchiera una freccia rossa sulla mossa giocata nella partita originale; l'opzione è configurabile nelle preferenze e disattivata per default.
 - Usa pezzi SVG locali con licenza Apache 2.0, mantenendo attribuzione e licenza; non dipende da asset proprietari Chess.com.
-- Salva partite, problemi e tentativi in SQLite sul dispositivo. Le analisi già eseguite vengono riutilizzate se PGN, eseguibile Stockfish e impostazioni non sono cambiati.
+- Salva partite, problemi e tentativi in PostgreSQL quando è configurata `DATABASE_URL`; altrimenti usa SQLite sul dispositivo. Le analisi già eseguite vengono riutilizzate se PGN, eseguibile Stockfish e impostazioni non sono cambiati.
 - Consente di eliminare i dati locali associati a uno username.
 
 ## Requisiti
@@ -47,7 +47,14 @@ Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; a
 6. Aprire **Preferenze** nella sidebar per decidere se rivelare la mossa migliore e la linea dopo la risposta, e se visualizzare la freccia rossa della mossa giocata.
 7. Nel pannello **Importa partite**, selezionare **Forza import partite già a DB** solo quando si vuole rianalizzare anche le partite già archiviate.
 
-Il percorso del database è `%USERPROFILE%\.blunder-preventer\study.sqlite3`. È possibile personalizzare la cartella impostando `BLUNDER_PREVENTER_HOME` prima di avviare Streamlit. Il percorso dell'eseguibile può essere precompilato con `STOCKFISH_PATH`; rimane comunque modificabile dall'interfaccia.
+Se `DATABASE_URL` è configurata, l'app crea automaticamente le tabelle mancanti nel database PostgreSQL all'avvio. In locale, impostare la variabile prima di avviare Streamlit:
+
+```powershell
+$env:DATABASE_URL = "postgresql://<utente>:<password>@<host>:5432/<database>?sslmode=require"
+.\start_app.bat
+```
+
+Non salvare la stringa di connessione nel repository: in hosting configurarla come variabile segreta del servizio. Senza `DATABASE_URL`, l'app continua a usare SQLite in `%USERPROFILE%\.blunder-preventer\study.sqlite3`; la configurazione PostgreSQL non importa automaticamente i dati SQLite esistenti. È possibile personalizzare la cartella SQLite impostando `BLUNDER_PREVENTER_HOME`. Il percorso dell'eseguibile Stockfish può essere precompilato con `STOCKFISH_PATH`; rimane comunque modificabile dall'interfaccia.
 
 ### Attribuzione
 
@@ -73,7 +80,7 @@ Se le due linee principali differiscono meno di 50 centipawn, la posizione non v
 ## Dati, privacy e limiti
 
 - Viene usato solo lo username pubblico; password e token Chess.com non vengono richiesti o salvati.
-- PGN, analisi e tentativi restano nel database SQLite locale. Usa l'azione **Elimina tutte le partite e gli esercizi** per cancellare i dati di uno username.
+- PGN, analisi e tentativi restano nel backend configurato (PostgreSQL o SQLite locale). Usa l'azione **Elimina tutte le partite e gli esercizi** per cancellare i dati di uno username.
 - L'importazione rispetta la Published Data API e introduce una breve pausa tra le richieste agli archivi mensili. Errori HTTP, profili non disponibili e limiti API vengono segnalati.
 - Sono disponibili solo le partite rese pubbliche e raggiungibili tramite gli archivi Chess.com. Partite private o PGN non validi non possono essere trasformati in esercizi.
 - La scacchiera interattiva è costruita con il componente Streamlit v2 e non richiede servizi JavaScript esterni. Le promozioni offrono la scelta tra donna, torre, alfiere e cavallo.

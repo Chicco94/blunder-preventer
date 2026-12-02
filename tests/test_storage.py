@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import psycopg
+import pytest
+
 from blunder_preventer.models import GameRecord, Puzzle
-from blunder_preventer.storage import Store
+from blunder_preventer.storage import StorageError, Store
 
 
 def _records() -> tuple[GameRecord, Puzzle]:
@@ -122,3 +125,79 @@ def test_game_presence_is_scoped_to_username(tmp_path) -> None:
 
         assert store.has_game("alice", game.url)
         assert not store.has_game("Bob", game.url)
+
+
+def test_store_uses_sqlite_when_database_url_is_not_configured(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    with Store(tmp_path / "study.sqlite3") as store:
+        assert store.backend == "sqlite"
+
+
+def test_postgres_backend_translates_placeholders(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with Store(tmp_path / "study.sqlite3") as store:
+        store.backend = "postgres"
+
+        assert store._sql("SELECT value FROM settings WHERE key = ?") == (
+            "SELECT value FROM settings WHERE key = %s"
+        )
+
+
+def test_postgres_connection_uses_autocommit_and_explicit_transactions(monkeypatch) -> None:
+    connect_args = {}
+    connection = object()
+
+    def fake_connect(database_url, **kwargs):
+        connect_args["database_url"] = database_url
+        connect_args.update(kwargs)
+        return connection
+
+    monkeypatch.setattr(psycopg, "connect", fake_connect)
+
+    assert Store._connect_postgres("postgresql://db.example.test") is connection
+    assert connect_args["autocommit"] is True
+
+    transaction_started = False
+
+    class FakeConnection:
+        class Transaction:
+            def __enter__(self):
+                nonlocal transaction_started
+                transaction_started = True
+
+            def __exit__(self, *_):
+                return False
+
+        def transaction(self):
+            return self.Transaction()
+
+    store = Store.__new__(Store)
+    store.backend = "postgres"
+    store.connection = FakeConnection()
+    with store._transaction():
+        pass
+
+    assert transaction_started
+
+
+def test_postgres_connection_error_does_not_expose_database_url(
+    tmp_path, monkeypatch
+) -> None:
+    password = "test-only-placeholder"
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        f"postgresql://user:{password}@db.example.test:5432/postgres?sslmode=require",
+    )
+
+    def fail_connect(*args, **kwargs):
+        raise psycopg.OperationalError(f"connection failed for {password}")
+
+    monkeypatch.setattr(psycopg, "connect", fail_connect)
+
+    with pytest.raises(StorageError) as error:
+        Store(tmp_path / "study.sqlite3")
+
+    assert password not in str(error.value)

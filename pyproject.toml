@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 license = { file = "LICENSE" }
 dependencies = [
     "python-chess>=1.999",
+    "psycopg[binary]>=3.2",
     "streamlit>=1.51",
 ]
 
