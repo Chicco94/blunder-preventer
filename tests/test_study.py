@@ -4,6 +4,7 @@ from app import (
     _feedback_for_status,
     _games_to_import,
     _next_pending_puzzle_id,
+    _open_store,
     _puzzle_label,
     _visible_puzzles,
 )
@@ -75,3 +76,17 @@ def test_game_import_skips_existing_games_unless_forced(tmp_path) -> None:
 
         assert _games_to_import(store, "Alice", [existing, new], False) == [new]
         assert _games_to_import(store, "Alice", [existing, new], True) == [existing, new]
+
+
+def test_app_reuses_a_single_personal_account_between_store_sessions(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr("app.DB_PATH", tmp_path / "study.sqlite3")
+
+    with _open_store() as store:
+        assert store.account_id == "single-user"
+        store.set_setting("last_username", "Alice")
+
+    with _open_store() as reopened:
+        assert reopened.get_setting("last_username") == "Alice"

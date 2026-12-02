@@ -9,14 +9,8 @@ from pathlib import Path
 
 import chess
 import streamlit as st
-from streamlit.errors import StreamlitSecretNotFoundError
 
 from blunder_preventer.analysis import AnalysisError, analyze_games
-from blunder_preventer.auth import (
-    AuthenticatedUser,
-    AuthenticationError,
-    authenticated_user,
-)
 from blunder_preventer.chessboard import render_chessboard, resolve_drag_move
 from blunder_preventer.chesscom import ChessComError, fetch_recent_games, validate_username
 from blunder_preventer.models import GameRecord, Puzzle
@@ -24,10 +18,14 @@ from blunder_preventer.storage import Store
 
 APP_DIR = Path(os.environ.get("BLUNDER_PREVENTER_HOME", Path.home() / ".blunder-preventer"))
 DB_PATH = APP_DIR / "study.sqlite3"
+ACCOUNT_ID = "single-user"
+
+
+def _open_store() -> Store:
+    return Store(DB_PATH, ACCOUNT_ID, display_name="Proprietario")
 
 
 def _run_analysis(
-    account: AuthenticatedUser,
     username: str,
     game_count: int,
     depth: int,
@@ -42,7 +40,7 @@ def _run_analysis(
         if not games:
             status.update(label="Nessuna partita pubblica trovata", state="complete")
             return
-        with Store(DB_PATH, account.account_id, account.email, account.display_name) as store:
+        with _open_store() as store:
             already_imported = [
                 game for game in games if store.has_game(username, game.url)
             ]
@@ -124,10 +122,10 @@ def _run_analysis(
         st.error(f"Errore di accesso al database: {exc}")
 
 
-def _show_settings(account: AuthenticatedUser) -> str | None:
+def _show_settings() -> str | None:
     st.subheader("Impostazioni di importazione")
     try:
-        with Store(DB_PATH, account.account_id, account.email, account.display_name) as store:
+        with _open_store() as store:
             st.session_state.setdefault("username", store.get_setting("last_username"))
             st.session_state.setdefault(
                 "stockfish-path",
@@ -165,16 +163,13 @@ def _show_settings(account: AuthenticatedUser) -> str | None:
             st.error("Seleziona il percorso dell'eseguibile Stockfish.")
         else:
             try:
-                with Store(
-                    DB_PATH, account.account_id, account.email, account.display_name
-                ) as store:
+                with _open_store() as store:
                     store.set_setting("last_username", username)
                     store.set_setting("stockfish_path", engine_path.strip())
             except OSError as exc:
                 st.error(f"Impossibile accedere al database: {exc}")
                 return username
             _run_analysis(
-                account,
                 username,
                 int(game_count),
                 depth,
@@ -302,10 +297,10 @@ def _show_puzzle(
             st.error(str(exc))
 
 
-def _show_study(account: AuthenticatedUser) -> None:
+def _show_study() -> None:
     st.title("Studio")
     try:
-        with Store(DB_PATH, account.account_id, account.email, account.display_name) as store:
+        with _open_store() as store:
             username = st.session_state.get("active-username") or store.get_setting(
                 "last_username"
             )
@@ -437,69 +432,23 @@ def _show_study(account: AuthenticatedUser) -> None:
 
 
 def study_page() -> None:
-    _show_study(_current_authenticated_user())
+    _show_study()
 
 
 def import_page() -> None:
     st.title("Importa partite")
     st.write("Recupera le partite Chess.com e crea esercizi con Stockfish.")
-    _show_settings(_current_authenticated_user())
-
-
-def _current_authenticated_user() -> AuthenticatedUser:
-    try:
-        return authenticated_user(
-            dict(st.user),
-            os.environ.get("ALLOWED_EMAILS", ""),
-            bool(getattr(st.user, "is_logged_in", False)),
-        )
-    except AuthenticationError as exc:
-        st.error(str(exc))
-        st.stop()
-
-
-def _oidc_is_configured() -> bool:
-    try:
-        auth_config = st.secrets["auth"]
-    except (KeyError, StreamlitSecretNotFoundError):
-        return False
-    return all(
-        auth_config.get(key)
-        for key in (
-            "redirect_uri",
-            "cookie_secret",
-            "client_id",
-            "client_secret",
-            "server_metadata_url",
-        )
-    )
+    _show_settings()
 
 
 def main() -> None:
     st.set_page_config(page_title="Blunder Preventer", page_icon="♟", layout="wide")
     if not os.environ.get("DATABASE_URL", "").strip():
         st.error(
-            "DATABASE_URL non configurata. Per accedere, collega l'app al database PostgreSQL."
+            "DATABASE_URL non configurata. Collega l'app al database PostgreSQL."
         )
         st.stop()
-    if not any(
-        email.strip() for email in os.environ.get("ALLOWED_EMAILS", "").split(",")
-    ):
-        st.error("ALLOWED_EMAILS non configurata: l'accesso resta disabilitato.")
-        st.stop()
-    if not bool(getattr(st.user, "is_logged_in", False)):
-        st.title("Blunder Preventer")
-        if _oidc_is_configured():
-            st.button("Accedi con Google", on_click=st.login)
-        else:
-            st.error(
-                "Configurazione Google mancante. Imposta i parametri [auth] in "
-                ".streamlit/secrets.toml."
-            )
-        st.stop()
-    account = _current_authenticated_user()
-    st.sidebar.caption(f"Accesso: {account.email}")
-    st.sidebar.button("Esci", on_click=st.logout)
+    st.sidebar.caption("Uso personale: limita l'accesso nelle impostazioni dell'hosting.")
     studio = st.Page(study_page, title="Studio", icon="♟", default=True)
     importer = st.Page(import_page, title="Importa partite", icon="📥")
     current_page = st.navigation([studio, importer], position="hidden")
