@@ -30,8 +30,17 @@ class Store:
         "resolved": "Risolto",
     }
 
-    def __init__(self, path: str | Path):
+    def __init__(
+        self,
+        path: str | Path,
+        account_id: str,
+        email: str = "",
+        display_name: str = "",
+    ):
+        if not account_id.strip():
+            raise ValueError("L'identificativo dell'account non può essere vuoto.")
         self.path = Path(path)
+        self.account_id = account_id
         database_url = os.environ.get("DATABASE_URL", "").strip()
         self.backend = "postgres" if database_url else "sqlite"
         if database_url:
@@ -42,6 +51,7 @@ class Store:
             self.connection.row_factory = sqlite3.Row
         try:
             self._initialize()
+            self._register_account(email, display_name)
         except (sqlite3.Error, StorageError):
             self.connection.close()
             raise
@@ -127,6 +137,11 @@ class Store:
             if self.backend == "sqlite"
             else "CURRENT_TIMESTAMP::text"
         )
+        created_at_default = (
+            "CURRENT_TIMESTAMP"
+            if self.backend == "sqlite"
+            else "CURRENT_TIMESTAMP::text"
+        )
         statements = [
             """
             CREATE TABLE IF NOT EXISTS games (
@@ -177,6 +192,80 @@ class Store:
             """,
             "CREATE INDEX IF NOT EXISTS puzzles_username_idx ON puzzles(username)",
             "CREATE INDEX IF NOT EXISTS attempts_puzzle_idx ON attempts(puzzle_id)",
+            f"""
+            CREATE TABLE IF NOT EXISTS account_users (
+                account_id TEXT PRIMARY KEY,
+                email TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT {created_at_default}
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS account_games (
+                account_id TEXT NOT NULL REFERENCES account_users(account_id) ON DELETE CASCADE,
+                url TEXT NOT NULL,
+                username TEXT NOT NULL,
+                pgn TEXT NOT NULL,
+                end_time INTEGER NOT NULL,
+                analyzed_engine TEXT,
+                analyzed_depth INTEGER,
+                analyzed_threshold INTEGER,
+                PRIMARY KEY (account_id, url)
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS account_puzzles (
+                account_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                game_url TEXT NOT NULL,
+                username TEXT NOT NULL,
+                played_at INTEGER NOT NULL,
+                white TEXT NOT NULL,
+                black TEXT NOT NULL,
+                result TEXT NOT NULL,
+                move_number INTEGER NOT NULL,
+                fen TEXT NOT NULL,
+                side_to_move TEXT NOT NULL,
+                best_move TEXT NOT NULL,
+                solution TEXT NOT NULL,
+                played_move TEXT NOT NULL,
+                category TEXT NOT NULL,
+                best_score_cp INTEGER NOT NULL,
+                played_score_cp INTEGER NOT NULL,
+                regret_cp INTEGER NOT NULL,
+                review_status TEXT NOT NULL DEFAULT 'new',
+                PRIMARY KEY (account_id, id),
+                FOREIGN KEY (account_id) REFERENCES account_users(account_id) ON DELETE CASCADE,
+                FOREIGN KEY (account_id, game_url)
+                    REFERENCES account_games(account_id, url) ON DELETE CASCADE
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS account_attempts (
+                id {attempt_id_type},
+                account_id TEXT NOT NULL,
+                puzzle_id TEXT NOT NULL,
+                attempted_at TEXT NOT NULL DEFAULT {attempted_at_default},
+                move_uci TEXT NOT NULL,
+                is_correct INTEGER NOT NULL,
+                FOREIGN KEY (account_id, puzzle_id)
+                    REFERENCES account_puzzles(account_id, id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS user_settings (
+                account_id TEXT NOT NULL REFERENCES account_users(account_id) ON DELETE CASCADE,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                PRIMARY KEY (account_id, key)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS account_puzzles_username_idx "
+            "ON account_puzzles(account_id, username)",
+            "CREATE INDEX IF NOT EXISTS account_attempts_puzzle_idx "
+            "ON account_attempts(account_id, puzzle_id)",
+            "CREATE INDEX IF NOT EXISTS account_puzzles_review_status_idx "
+            "ON account_puzzles(account_id, username, review_status)",
         ]
         with self._transaction():
             if self.backend == "sqlite":
@@ -209,6 +298,19 @@ class Store:
                 "ON puzzles(username, review_status)"
             )
 
+    def _register_account(self, email: str, display_name: str) -> None:
+        with self._transaction():
+            self._execute(
+                """
+                INSERT INTO account_users (account_id, email, display_name)
+                VALUES (?, ?, ?)
+                ON CONFLICT(account_id) DO UPDATE SET
+                    email = excluded.email,
+                    display_name = excluded.display_name
+                """,
+                (self.account_id, email, display_name),
+            )
+
     def close(self) -> None:
         self.connection.close()
 
@@ -220,7 +322,8 @@ class Store:
 
     def get_setting(self, key: str, default: str = "") -> str:
         row = self._execute(
-            "SELECT value FROM app_settings WHERE key = ?", (key,)
+            "SELECT value FROM user_settings WHERE account_id = ? AND key = ?",
+            (self.account_id, key),
         ).fetchone()
         return str(row["value"]) if row else default
 
@@ -228,17 +331,17 @@ class Store:
         with self._transaction():
             self._execute(
                 """
-                INSERT INTO app_settings (key, value) VALUES (?, ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value
-                WHERE app_settings.value != excluded.value
+                INSERT INTO user_settings (account_id, key, value) VALUES (?, ?, ?)
+                ON CONFLICT(account_id, key) DO UPDATE SET value = excluded.value
+                WHERE user_settings.value != excluded.value
                 """,
-                (key, value),
+                (self.account_id, key, value),
             )
 
     def has_game(self, username: str, game_url: str) -> bool:
         row = self._execute(
-            "SELECT 1 FROM games WHERE username = ? AND url = ?",
-            (username.casefold(), game_url),
+            "SELECT 1 FROM account_games WHERE account_id = ? AND username = ? AND url = ?",
+            (self.account_id, username.casefold(), game_url),
         ).fetchone()
         return row is not None
 
@@ -253,9 +356,9 @@ class Store:
         row = self._execute(
             """
             SELECT pgn, analyzed_engine, analyzed_depth, analyzed_threshold
-            FROM games WHERE url = ? AND username = ?
+            FROM account_games WHERE account_id = ? AND url = ? AND username = ?
             """,
-            (game.url, username.casefold()),
+            (self.account_id, game.url, username.casefold()),
         ).fetchone()
         return (
             row is None
@@ -278,34 +381,48 @@ class Store:
         with self._transaction():
             self._execute(
                 """
-                INSERT INTO games (url, username, pgn, end_time, analyzed_engine,
-                                   analyzed_depth, analyzed_threshold)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(url) DO UPDATE SET
+                INSERT INTO account_games (
+                    account_id, url, username, pgn, end_time, analyzed_engine,
+                    analyzed_depth, analyzed_threshold
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(account_id, url) DO UPDATE SET
                     username = excluded.username, pgn = excluded.pgn,
                     end_time = excluded.end_time, analyzed_engine = excluded.analyzed_engine,
                     analyzed_depth = excluded.analyzed_depth,
                     analyzed_threshold = excluded.analyzed_threshold
                 """,
-                (game.url, username, game.pgn, game.end_time, engine, depth, threshold_cp),
+                (
+                    self.account_id,
+                    game.url,
+                    username,
+                    game.pgn,
+                    game.end_time,
+                    engine,
+                    depth,
+                    threshold_cp,
+                ),
             )
             puzzle_ids = [puzzle.id for puzzle in puzzles]
             if puzzle_ids:
                 placeholders = ",".join("?" for _ in puzzle_ids)
                 self._execute(
-                    f"DELETE FROM puzzles WHERE game_url = ? AND id NOT IN ({placeholders})",
-                    (game.url, *puzzle_ids),
+                    f"DELETE FROM account_puzzles WHERE account_id = ? "
+                    f"AND game_url = ? AND id NOT IN ({placeholders})",
+                    (self.account_id, game.url, *puzzle_ids),
                 )
             else:
-                self._execute("DELETE FROM puzzles WHERE game_url = ?", (game.url,))
+                self._execute(
+                    "DELETE FROM account_puzzles WHERE account_id = ? AND game_url = ?",
+                    (self.account_id, game.url),
+                )
             self._executemany(
                 """
-                INSERT INTO puzzles (
-                    id, game_url, username, played_at, white, black, result, move_number,
-                    fen, side_to_move, best_move, solution, played_move, category,
-                    best_score_cp, played_score_cp, regret_cp
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
+                INSERT INTO account_puzzles (
+                    account_id, id, game_url, username, played_at, white, black,
+                    result, move_number, fen, side_to_move, best_move, solution,
+                    played_move, category, best_score_cp, played_score_cp, regret_cp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(account_id, id) DO UPDATE SET
                     game_url = excluded.game_url, username = excluded.username,
                     played_at = excluded.played_at, white = excluded.white,
                     black = excluded.black, result = excluded.result,
@@ -317,6 +434,7 @@ class Store:
                 """,
                 [
                     (
+                        self.account_id,
                         puzzle.id,
                         puzzle.game_url,
                         username,
@@ -344,9 +462,11 @@ class Store:
             """
             SELECT p.*, COUNT(a.id) AS attempts,
                    SUM(CASE WHEN a.is_correct = 1 THEN 1 ELSE 0 END) AS correct_attempts
-            FROM puzzles p LEFT JOIN attempts a ON a.puzzle_id = p.id
-            WHERE p.username = ?
-            GROUP BY p.id
+            FROM account_puzzles p
+            LEFT JOIN account_attempts a
+                ON a.account_id = p.account_id AND a.puzzle_id = p.id
+            WHERE p.account_id = ? AND p.username = ?
+            GROUP BY p.account_id, p.id
             ORDER BY CASE p.review_status
                         WHEN 'new' THEN 0
                         WHEN 'review_2' THEN 1
@@ -355,7 +475,7 @@ class Store:
                      END,
                      p.played_at DESC, p.move_number
             """,
-            (username.casefold(),),
+            (self.account_id, username.casefold()),
         ).fetchall()
         return [dict(row) for row in rows]
 
@@ -363,7 +483,9 @@ class Store:
         """Record an answer and return the updated spaced-review status."""
         with self._transaction():
             row = self._execute(
-                "SELECT review_status FROM puzzles WHERE id = ?", (puzzle_id,)
+                "SELECT review_status FROM account_puzzles "
+                "WHERE account_id = ? AND id = ?",
+                (self.account_id, puzzle_id),
             ).fetchone()
             if row is None:
                 raise ValueError(f"Esercizio non trovato: {puzzle_id}")
@@ -380,25 +502,28 @@ class Store:
                     "resolved": "resolved",
                 }[current_status]
             self._execute(
-                "INSERT INTO attempts (puzzle_id, move_uci, is_correct) VALUES (?, ?, ?)",
-                (puzzle_id, move_uci, int(is_correct)),
+                "INSERT INTO account_attempts "
+                "(account_id, puzzle_id, move_uci, is_correct) VALUES (?, ?, ?, ?)",
+                (self.account_id, puzzle_id, move_uci, int(is_correct)),
             )
             self._execute(
-                "UPDATE puzzles SET review_status = ? WHERE id = ?",
-                (next_status, puzzle_id),
+                "UPDATE account_puzzles SET review_status = ? "
+                "WHERE account_id = ? AND id = ?",
+                (next_status, self.account_id, puzzle_id),
             )
         return next_status
 
     def delete_user_data(self, username: str) -> None:
         with self._transaction():
             self._execute(
-                "DELETE FROM games WHERE username = ?", (username.casefold(),)
+                "DELETE FROM account_games WHERE account_id = ? AND username = ?",
+                (self.account_id, username.casefold()),
             )
 
     def analyzed_game_count(self, username: str) -> int:
         row = self._execute(
-            "SELECT COUNT(*) AS count FROM games "
-            "WHERE username = ? AND analyzed_engine IS NOT NULL",
-            (username.casefold(),),
+            "SELECT COUNT(*) AS count FROM account_games "
+            "WHERE account_id = ? AND username = ? AND analyzed_engine IS NOT NULL",
+            (self.account_id, username.casefold()),
         ).fetchone()
         return int(row["count"])

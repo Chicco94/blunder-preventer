@@ -68,7 +68,7 @@ def test_unresolved_last_puzzle_is_kept_when_no_other_exercise_exists() -> None:
 def test_game_import_skips_existing_games_unless_forced(tmp_path) -> None:
     existing = GameRecord("existing", "", "Alice", "Bob", 1, "rapid", "win")
     new = GameRecord("new", "", "Alice", "Bob", 2, "rapid", "win")
-    with Store(tmp_path / "study.sqlite3") as store:
+    with Store(tmp_path / "study.sqlite3", "account-a") as store:
         store.save_game_analysis(
             existing, "Alice", "stockfish", 12, 200, []
         )

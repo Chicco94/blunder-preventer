@@ -1,6 +1,6 @@
 # blunder-preventer
 
-Applicazione locale per trasformare gli errori e le occasioni mancate nelle proprie partite pubbliche di Chess.com in esercizi di scacchi personalizzati.
+Applicazione Streamlit per trasformare gli errori e le occasioni mancate nelle proprie partite pubbliche di Chess.com in esercizi di scacchi personalizzati.
 
 L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, non invia mosse e non richiede credenziali Chess.com.
 
@@ -20,8 +20,9 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Visualizza i dettagli della partita sotto la scacchiera, in un pannello espandibile.
 - Può mostrare sulla scacchiera una freccia rossa sulla mossa giocata nella partita originale; l'opzione è configurabile nelle preferenze e disattivata per default.
 - Usa pezzi SVG locali con licenza Apache 2.0, mantenendo attribuzione e licenza; non dipende da asset proprietari Chess.com.
-- Salva partite, problemi e tentativi in PostgreSQL quando è configurata `DATABASE_URL`; altrimenti usa SQLite sul dispositivo. Le analisi già eseguite vengono riutilizzate se PGN, eseguibile Stockfish e impostazioni non sono cambiati.
-- Consente di eliminare i dati locali associati a uno username.
+- Salva partite, problemi e tentativi nelle tabelle PostgreSQL associate all'account. Il modulo storage mantiene SQLite per test e sviluppo locale.
+- Richiede l'accesso Google OIDC e limita l'accesso alle email in `ALLOWED_EMAILS`. Partite, esercizi, tentativi e preferenze sono isolati per account.
+- Consente all'account attivo di eliminare le partite importate per uno username Chess.com.
 
 ## Requisiti
 
@@ -37,6 +38,8 @@ Su Windows, fai doppio clic su `start_app.bat` oppure eseguilo da PowerShell:
 .\start_app.bat
 ```
 
+Prima del primo avvio, configura PostgreSQL e Google OIDC come descritto nella sezione **Database e autenticazione** qui sotto; senza queste impostazioni l'app non consente l'accesso.
+
 Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; ai successivi avvia direttamente Streamlit. Se preferisci avviare l'app manualmente da PowerShell, installa le dipendenze con `python -m pip install -e .` e avvia con `python -m streamlit run app.py`.
 
 1. Aprire l'indirizzo locale mostrato da Streamlit.
@@ -47,14 +50,21 @@ Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; a
 6. Aprire **Preferenze** nella sidebar per decidere se rivelare la mossa migliore e la linea dopo la risposta, e se visualizzare la freccia rossa della mossa giocata.
 7. Nel pannello **Importa partite**, selezionare **Forza import partite già a DB** solo quando si vuole rianalizzare anche le partite già archiviate.
 
-Se `DATABASE_URL` è configurata, l'app crea automaticamente le tabelle mancanti nel database PostgreSQL all'avvio. In locale, impostare la variabile prima di avviare Streamlit:
+L'app autenticata richiede PostgreSQL: configura `DATABASE_URL` con la stringa Prisma come variabile segreta del servizio. In locale, imposta le variabili prima di avviare Streamlit:
 
 ```powershell
 $env:DATABASE_URL = "postgresql://<utente>:<password>@<host>:5432/<database>?sslmode=require"
+$env:ALLOWED_EMAILS = "tuo-indirizzo@example.com"
 .\start_app.bat
 ```
 
-Non salvare la stringa di connessione nel repository: in hosting configurarla come variabile segreta del servizio. Senza `DATABASE_URL`, l'app continua a usare SQLite in `%USERPROFILE%\.blunder-preventer\study.sqlite3`; la configurazione PostgreSQL non importa automaticamente i dati SQLite esistenti. È possibile personalizzare la cartella SQLite impostando `BLUNDER_PREVENTER_HOME`. Il percorso dell'eseguibile Stockfish può essere precompilato con `STOCKFISH_PATH`; rimane comunque modificabile dall'interfaccia.
+### Database e autenticazione
+
+L'autenticazione usa Google OIDC tramite le funzioni native `st.login()` / `st.user` di Streamlit. Crea un client OAuth in Google Cloud, autorizza come URI di reindirizzamento `http://localhost:8501/oauth2callback` per lo sviluppo e `https://<dominio-app>/oauth2callback` in produzione. Copia [.streamlit/secrets.toml.example](./.streamlit/secrets.toml.example) in `.streamlit/secrets.toml` e inserisci i valori del client e un `cookie_secret` casuale e robusto. Il file reale è ignorato da Git. In hosting, configura gli stessi parametri nella sezione Streamlit secrets e `DATABASE_URL` / `ALLOWED_EMAILS` come variabili segrete o d'ambiente. Per aggiungere più persone, separa le email con virgole in `ALLOWED_EMAILS`; se la lista è vuota, l'accesso viene negato.
+
+Se `DATABASE_URL` è configurata, l'app crea automaticamente le tabelle mancanti nel database PostgreSQL all'avvio. Per creare manualmente lo schema, eseguire [schema.postgresql.sql](./schema.postgresql.sql) sul database scelto (che deve esistere già), ad esempio con `psql -d nome_database -f schema.postgresql.sql`. Le tabelle precedenti senza account vengono conservate come dati legacy e non vengono assegnate automaticamente a nessun utente; i nuovi dati usano tabelle account-scoped. I dati SQLite locali non vengono importati automaticamente. Non salvare mai credenziali nel repository o in chat. Per l'uso diretto del modulo storage nei test e nello sviluppo, SQLite resta disponibile se `DATABASE_URL` non è impostata; l'app Streamlit invece richiede PostgreSQL.
+
+Il percorso dell'eseguibile può essere precompilato con `STOCKFISH_PATH`; rimane comunque modificabile dall'interfaccia.
 
 ### Attribuzione
 
@@ -80,7 +90,8 @@ Se le due linee principali differiscono meno di 50 centipawn, la posizione non v
 ## Dati, privacy e limiti
 
 - Viene usato solo lo username pubblico; password e token Chess.com non vengono richiesti o salvati.
-- PGN, analisi e tentativi restano nel backend configurato (PostgreSQL o SQLite locale). Usa l'azione **Elimina tutte le partite e gli esercizi** per cancellare i dati di uno username.
+- PGN, analisi e tentativi restano nel backend configurato e sono associati all'account Google autenticato. Usa l'azione **Elimina tutte le partite e gli esercizi** per cancellare i dati relativi allo username Chess.com selezionato.
+- La password Google non viene ricevuta né salvata dall'app. L'account viene identificato con issuer e subject OIDC; l'email è usata per l'autorizzazione allowlist e per la visualizzazione.
 - L'importazione rispetta la Published Data API e introduce una breve pausa tra le richieste agli archivi mensili. Errori HTTP, profili non disponibili e limiti API vengono segnalati.
 - Sono disponibili solo le partite rese pubbliche e raggiungibili tramite gli archivi Chess.com. Partite private o PGN non validi non possono essere trasformati in esercizi.
 - La scacchiera interattiva è costruita con il componente Streamlit v2 e non richiede servizi JavaScript esterni. Le promozioni offrono la scelta tra donna, torre, alfiere e cavallo.
