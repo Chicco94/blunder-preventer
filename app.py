@@ -14,7 +14,7 @@ from blunder_preventer.analysis import AnalysisError, analyze_games
 from blunder_preventer.chessboard import render_chessboard, resolve_drag_move
 from blunder_preventer.chesscom import ChessComError, fetch_recent_games, validate_username
 from blunder_preventer.models import GameRecord, Puzzle
-from blunder_preventer.storage import Store
+from blunder_preventer.storage import Store, configured_database_url
 
 APP_DIR = Path(os.environ.get("BLUNDER_PREVENTER_HOME", Path.home() / ".blunder-preventer"))
 DB_PATH = APP_DIR / "study.sqlite3"
@@ -443,9 +443,10 @@ def import_page() -> None:
 
 def main() -> None:
     st.set_page_config(page_title="Blunder Preventer", page_icon="♟", layout="wide")
-    if not os.environ.get("DATABASE_URL", "").strip():
+    if not configured_database_url():
         st.error(
-            "DATABASE_URL non configurata. Collega l'app al database PostgreSQL."
+            "DATABASE_URL non configurata. Impostala nei Secrets di Streamlit "
+            "o come variabile d'ambiente."
         )
         st.stop()
     st.sidebar.caption("Uso personale: limita l'accesso nelle impostazioni dell'hosting.")

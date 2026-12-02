@@ -4,7 +4,11 @@ import psycopg
 import pytest
 
 from blunder_preventer.models import GameRecord, Puzzle
-from blunder_preventer.storage import StorageError, Store
+from blunder_preventer.storage import (
+    StorageError,
+    Store,
+    configured_database_url,
+)
 
 
 def _records() -> tuple[GameRecord, Puzzle]:
@@ -178,9 +182,30 @@ def test_store_uses_sqlite_when_database_url_is_not_configured(
     tmp_path, monkeypatch
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr("blunder_preventer.storage._streamlit_database_url", lambda: "")
 
     with Store(tmp_path / "study.sqlite3", "account-a") as store:
         assert store.backend == "sqlite"
+
+
+def test_database_url_uses_environment_before_streamlit_secrets(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://environment.example/db")
+    monkeypatch.setattr(
+        "blunder_preventer.storage._streamlit_database_url",
+        lambda: "postgresql://secrets.example/db",
+    )
+
+    assert configured_database_url() == "postgresql://environment.example/db"
+
+
+def test_database_url_falls_back_to_streamlit_secrets(monkeypatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(
+        "blunder_preventer.storage._streamlit_database_url",
+        lambda: "postgresql://secrets.example/db",
+    )
+
+    assert configured_database_url() == "postgresql://secrets.example/db"
 
 
 def test_postgres_backend_translates_placeholders(tmp_path, monkeypatch) -> None:

@@ -54,7 +54,13 @@ Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; a
 
 L'app è monoutente e non presenta una schermata di login. Se la pubblichi, configura l'hosting come **privato** o proteggi l'URL con un gateway di autenticazione; non esporre pubblicamente il servizio, perché chiunque lo raggiunga avrebbe accesso agli stessi dati e potrebbe cancellarli.
 
-L'app richiede PostgreSQL: configura `DATABASE_URL` con la stringa Prisma come variabile segreta del servizio, oppure in locale prima di avviare Streamlit:
+L'app richiede PostgreSQL. `DATABASE_URL` può essere impostata come variabile d'ambiente (ha precedenza) oppure come secret di Streamlit. In locale, il file `.streamlit/secrets.toml` deve contenere la chiave al livello principale:
+
+```toml
+DATABASE_URL = "postgresql://<utente>:<password>@<host>:5432/<database>?sslmode=require"
+```
+
+In alternativa, imposta la variabile prima di avviare Streamlit:
 
 ```powershell
 $env:DATABASE_URL = "postgresql://<utente>:<password>@<host>:5432/<database>?sslmode=require"

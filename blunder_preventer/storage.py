@@ -20,6 +20,25 @@ class StorageError(OSError):
     """Raised when the configured database cannot be reached or initialized."""
 
 
+def _streamlit_database_url() -> str:
+    import streamlit as st
+    from streamlit.errors import StreamlitSecretNotFoundError
+
+    try:
+        value = st.secrets.get("DATABASE_URL", "")
+    except StreamlitSecretNotFoundError:
+        return ""
+    if not isinstance(value, str):
+        raise StorageError("DATABASE_URL deve essere una stringa.")
+    return value.strip()
+
+
+def configured_database_url() -> str:
+    """Read the database URL from the environment or Streamlit secrets."""
+    database_url = os.environ.get("DATABASE_URL", "").strip()
+    return database_url or _streamlit_database_url()
+
+
 class Store:
     """Manage the configured database; callers own the store context."""
 
@@ -41,7 +60,7 @@ class Store:
             raise ValueError("L'identificativo dell'account non può essere vuoto.")
         self.path = Path(path)
         self.account_id = account_id
-        database_url = os.environ.get("DATABASE_URL", "").strip()
+        database_url = configured_database_url()
         self.backend = "postgres" if database_url else "sqlite"
         if database_url:
             self.connection = self._connect_postgres(database_url)
