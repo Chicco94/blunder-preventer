@@ -10,7 +10,11 @@ from pathlib import Path
 import chess
 import streamlit as st
 
-from blunder_preventer.analysis import AnalysisError, analyze_games
+from blunder_preventer.analysis import (
+    AnalysisError,
+    analyze_games,
+    find_stockfish_executable,
+)
 from blunder_preventer.chessboard import render_chessboard, resolve_drag_move
 from blunder_preventer.chesscom import ChessComError, fetch_recent_games, validate_username
 from blunder_preventer.models import GameRecord, Puzzle
@@ -58,7 +62,7 @@ def _run_analysis(
             engine_file = Path(engine_path).expanduser().resolve()
             if not engine_file.is_file():
                 raise AnalysisError(
-                    "Il percorso indicato non corrisponde a un eseguibile Stockfish."
+                    "L'eseguibile Stockfish rilevato non è più disponibile."
                 )
             engine_signature = f"{engine_file}:{engine_file.stat().st_mtime_ns}"
             pending_games = (
@@ -124,20 +128,23 @@ def _run_analysis(
 
 def _show_settings() -> str | None:
     st.subheader("Impostazioni di importazione")
+    engine_path = find_stockfish_executable()
+    if engine_path:
+        st.caption(f"Motore Stockfish rilevato: {engine_path.name}")
+    else:
+        st.error(
+            "Stockfish non è installato in questo ambiente. "
+            "Verifica l'installazione del motore o STOCKFISH_PATH."
+        )
     try:
         with _open_store() as store:
             st.session_state.setdefault("username", store.get_setting("last_username"))
-            st.session_state.setdefault(
-                "stockfish-path",
-                store.get_setting("stockfish_path", os.environ.get("STOCKFISH_PATH", "")),
-            )
     except OSError as exc:
         st.error(f"Impossibile accedere al database: {exc}")
         return None
     with st.form("analysis-settings"):
         username_input = st.text_input("Username Chess.com", key="username")
         game_count = st.number_input("Partite recenti", min_value=1, max_value=100, value=10)
-        engine_path = st.text_input("Percorso eseguibile Stockfish", key="stockfish-path")
         col1, col2 = st.columns(2)
         depth = col1.slider("Profondità analisi", min_value=8, max_value=24, value=14)
         threshold = col2.slider(
@@ -148,7 +155,10 @@ def _show_settings() -> str | None:
             value=False,
             help="Rianalizza anche le partite già presenti nel database.",
         )
-        analyze = st.form_submit_button("Importa e analizza")
+        analyze = st.form_submit_button(
+            "Importa e analizza",
+            disabled=engine_path is None,
+        )
     try:
         username = validate_username(username_input) if username_input.strip() else None
     except ValueError as exc:
@@ -159,13 +169,12 @@ def _show_settings() -> str | None:
     if analyze:
         if not username:
             st.error("Inserisci uno username Chess.com valido.")
-        elif not engine_path.strip():
-            st.error("Seleziona il percorso dell'eseguibile Stockfish.")
+        elif engine_path is None:
+            st.error("Stockfish non è disponibile.")
         else:
             try:
                 with _open_store() as store:
                     store.set_setting("last_username", username)
-                    store.set_setting("stockfish_path", engine_path.strip())
             except OSError as exc:
                 st.error(f"Impossibile accedere al database: {exc}")
                 return username
@@ -174,7 +183,7 @@ def _show_settings() -> str | None:
                 int(game_count),
                 depth,
                 threshold,
-                engine_path.strip(),
+                str(engine_path),
                 force_import,
             )
     return username

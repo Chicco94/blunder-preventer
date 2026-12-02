@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
+import shutil
 from collections.abc import Callable
+from pathlib import Path
 
 import chess
 import chess.engine
@@ -15,6 +18,30 @@ from .models import GameRecord, Puzzle
 WINNING_SCORE_CP = 300
 SCORE_RANGE = 10_000
 AMBIGUOUS_MOVE_GAP_CP = 50
+
+
+def find_stockfish_executable() -> Path | None:
+    """Find Stockfish from configuration, PATH, or the local engine folder."""
+    configured_path = os.environ.get("STOCKFISH_PATH", "").strip()
+    if configured_path:
+        candidate = Path(configured_path).expanduser()
+        return candidate.resolve() if candidate.is_file() else None
+
+    on_path = shutil.which("stockfish")
+    if on_path:
+        return Path(on_path).resolve()
+
+    project_root = Path(__file__).resolve().parents[1]
+    candidates = [
+        Path("/usr/games/stockfish"),
+        Path("/usr/bin/stockfish"),
+        project_root / "stockfish" / "stockfish-windows-x86-64-universal.exe",
+        project_root / "stockfish" / "stockfish",
+    ]
+    return next(
+        (candidate.resolve() for candidate in candidates if candidate.is_file()),
+        None,
+    )
 
 
 class AnalysisError(RuntimeError):
@@ -153,7 +180,7 @@ def analyze_games(
         engine = chess.engine.SimpleEngine.popen_uci(engine_path)
     except (OSError, chess.engine.EngineError) as exc:
         raise AnalysisError(
-            "Non riesco ad avviare Stockfish. Installa Stockfish e seleziona il suo eseguibile."
+            "Non riesco ad avviare Stockfish. Verifica l'installazione del motore."
         ) from exc
     puzzles: list[Puzzle] = []
     try:

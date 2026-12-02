@@ -111,14 +111,11 @@ def test_app_settings_persist_between_store_sessions(tmp_path) -> None:
     db_path = tmp_path / "study.sqlite3"
     with Store(db_path, "account-a") as store:
         assert store.get_setting("last_username") == ""
-        assert store.get_setting("stockfish_path", "fallback.exe") == "fallback.exe"
         store.set_setting("last_username", "Alice")
-        store.set_setting("stockfish_path", r"C:\engines\stockfish.exe")
         store.set_setting("show_best_move", "false")
 
     with Store(db_path, "account-a") as reopened:
         assert reopened.get_setting("last_username") == "Alice"
-        assert reopened.get_setting("stockfish_path") == r"C:\engines\stockfish.exe"
         assert reopened.get_setting("show_best_move") == "false"
 
 

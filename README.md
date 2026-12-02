@@ -16,7 +16,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Gestisce i ripassi: una risposta errata imposta **Da rivedere 2**; le risposte corrette avanzano a **Da rivedere 1** e poi a **Risolto**. Gli esercizi risolti sono nascosti per impostazione predefinita.
 - Dopo ogni risposta mostra lo stato e seleziona automaticamente il prossimo esercizio non risolto. La mossa migliore e la linea di soluzione restano nascoste per default e possono essere abilitate nelle preferenze.
 - Mostra un feedback temporaneo sulla scacchiera (check verde, errore rosso o avviso giallo) e le icone di ripasso nella sidebar; sotto la scacchiera confronta le valutazioni Stockfish della mossa giocata e della migliore, in centipawn.
-- Ricorda l'ultimo username Chess.com e il percorso Stockfish. Le partite già archiviate vengono saltate ai successivi import, a meno di attivare **Forza import partite già a DB**.
+- Ricorda l'ultimo username Chess.com e rileva Stockfish automaticamente. Le partite già archiviate vengono saltate ai successivi import, a meno di attivare **Forza import partite già a DB**.
 - Visualizza i dettagli della partita sotto la scacchiera, in un pannello espandibile.
 - Può mostrare sulla scacchiera una freccia rossa sulla mossa giocata nella partita originale; l'opzione è configurabile nelle preferenze e disattivata per default.
 - Usa pezzi SVG locali con licenza Apache 2.0, mantenendo attribuzione e licenza; non dipende da asset proprietari Chess.com.
@@ -27,7 +27,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 ## Requisiti
 
 - Python 3.11 o successivo.
-- Un eseguibile Stockfish installato separatamente. L'app non scarica né distribuisce il motore.
+- Stockfish installato nell'ambiente di esecuzione. Su Streamlit Community Cloud viene installato tramite `packages.txt`; l'app non include un eseguibile nel repository.
 - Connessione Internet per consultare i profili e gli archivi pubblici di Chess.com.
 
 ## Installazione e avvio
@@ -43,7 +43,7 @@ Prima del primo avvio, configura PostgreSQL come descritto nella sezione **Datab
 Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; ai successivi avvia direttamente Streamlit. Se preferisci avviare l'app manualmente da PowerShell, installa le dipendenze con `python -m pip install -e .` e avvia con `python -m streamlit run app.py`.
 
 1. Aprire l'indirizzo locale mostrato da Streamlit.
-2. Aprire **Importa partite**, inserire lo username pubblico Chess.com, il numero di partite da esaminare, il percorso dell'eseguibile Stockfish e i parametri di analisi.
+2. Aprire **Importa partite**, inserire lo username pubblico Chess.com, il numero di partite da esaminare e i parametri di analisi. Il motore Stockfish viene rilevato automaticamente.
 3. Premere **Importa e analizza**. L'avanzamento e gli errori di rete o del motore vengono mostrati nell'interfaccia.
 4. In **Studio**, selezionare un esercizio dalla sidebar e trascinare un pezzo su una casella evidenziata; le mosse illegali non sono selezionabili. Dopo la risposta, l'app mostra lo stato e passa automaticamente al prossimo esercizio. Attivare **Mostra anche i risolti** per consultare i problemi completati.
 5. Se un pedone raggiunge l'ultima traversa, scegliere il pezzo dal selettore che appare sulla scacchiera.
@@ -69,7 +69,7 @@ $env:DATABASE_URL = "postgresql://<utente>:<password>@<host>:5432/<database>?ssl
 
 Se `DATABASE_URL` è configurata, l'app crea automaticamente le tabelle mancanti nel database PostgreSQL all'avvio. Per creare manualmente lo schema, eseguire [schema.postgresql.sql](./schema.postgresql.sql) sul database scelto (che deve esistere già), ad esempio con `psql -d nome_database -f schema.postgresql.sql`. Le tabelle precedenti senza account vengono conservate come dati legacy; i nuovi dati sono scritti nell'account tecnico `single-user`. Eventuali dati già salvati in un account Google durante la versione precedente restano separati e non vengono trasferiti automaticamente. I dati SQLite locali non vengono importati automaticamente. Non salvare credenziali nel repository o in chat. Per i test locali il modulo storage usa SQLite se `DATABASE_URL` non è impostata; l'app Streamlit invece richiede PostgreSQL.
 
-Il percorso dell'eseguibile può essere precompilato con `STOCKFISH_PATH`; rimane comunque modificabile dall'interfaccia.
+Stockfish viene cercato in `PATH` e nelle directory standard Linux; in locale viene rilevato anche l'eseguibile nella cartella `stockfish`. Per un percorso personalizzato, imposta la variabile d'ambiente `STOCKFISH_PATH` (non è più necessario inserirlo nell'interfaccia). Streamlit Community Cloud installa il pacchetto di sistema con [packages.txt](./packages.txt); per altri hosting Linux installa Stockfish nel container o nel sistema. Non copiare l'eseguibile Windows locale nel repository: l'ambiente Streamlit Cloud usa Linux.
 
 ### Attribuzione
 
@@ -110,8 +110,9 @@ Il progetto è distribuito secondo i termini in [LICENSE](./LICENSE). Le dipende
 - `app.py` — pagine Streamlit per lo studio e l'importazione.
 - `blunder_preventer/chessboard.py` — scacchiera interattiva drag-and-drop.
 - `blunder_preventer/chesscom.py` — client della Published Data API.
-- `blunder_preventer/analysis.py` — parsing PGN, analisi UCI e creazione problemi.
+- `blunder_preventer/analysis.py` — rilevamento Stockfish, parsing PGN, analisi UCI e creazione problemi.
 - `blunder_preventer/storage.py` — database locale, storico dei tentativi e stati di ripasso.
+- `packages.txt` — installazione del motore Stockfish su Streamlit Community Cloud.
 - `tests/` — test unitari senza rete o motore scacchistico.
 
 ## Riferimenti

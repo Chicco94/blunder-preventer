@@ -3,7 +3,13 @@ from __future__ import annotations
 import chess
 import chess.engine
 
-from blunder_preventer.analysis import AnalysisError, analyze_game, analyze_games, classify_mistake
+from blunder_preventer.analysis import (
+    AnalysisError,
+    analyze_game,
+    analyze_games,
+    classify_mistake,
+    find_stockfish_executable,
+)
 from blunder_preventer.models import GameRecord
 
 
@@ -95,3 +101,30 @@ def test_analyze_game_rejects_unsupported_variants() -> None:
 
 def test_analyze_games_does_not_start_engine_for_empty_game_list() -> None:
     assert analyze_games([], "Alice", "missing-stockfish", 10, 200) == []
+
+
+def test_find_stockfish_uses_explicit_environment_path(tmp_path, monkeypatch) -> None:
+    engine_path = tmp_path / "stockfish"
+    engine_path.write_text("test engine")
+    monkeypatch.setenv("STOCKFISH_PATH", str(engine_path))
+
+    assert find_stockfish_executable() == engine_path.resolve()
+
+
+def test_find_stockfish_falls_back_to_system_path(tmp_path, monkeypatch) -> None:
+    engine_path = tmp_path / "stockfish"
+    engine_path.write_text("test engine")
+    monkeypatch.delenv("STOCKFISH_PATH", raising=False)
+    monkeypatch.setattr("blunder_preventer.analysis.shutil.which", lambda _: str(engine_path))
+
+    assert find_stockfish_executable() == engine_path.resolve()
+
+
+def test_invalid_explicit_stockfish_path_is_not_silently_ignored(monkeypatch) -> None:
+    monkeypatch.setenv("STOCKFISH_PATH", "missing-stockfish")
+    monkeypatch.setattr(
+        "blunder_preventer.analysis.shutil.which",
+        lambda _: "system-stockfish",
+    )
+
+    assert find_stockfish_executable() is None
