@@ -205,6 +205,43 @@ def test_database_url_falls_back_to_streamlit_secrets(monkeypatch) -> None:
     assert configured_database_url() == "postgresql://secrets.example/db"
 
 
+def test_postgres_schema_initialization_runs_once_per_database_process(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "blunder_preventer.storage._INITIALIZED_POSTGRES_DATABASES",
+        set(),
+    )
+    store = Store.__new__(Store)
+    store.backend = "postgres"
+    store._database_key = "database-hash"
+    schema_initializations = []
+    store._initialize_schema = lambda: schema_initializations.append("initialized")
+
+    store._initialize()
+    store._initialize()
+
+    assert schema_initializations == ["initialized"]
+
+
+def test_postgres_account_registration_runs_once_per_account_process(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "blunder_preventer.storage._REGISTERED_POSTGRES_ACCOUNTS",
+        set(),
+    )
+    store = Store.__new__(Store)
+    store.backend = "postgres"
+    store._database_key = "database-hash"
+    store.account_id = "single-user"
+    registrations = []
+    store._upsert_account = lambda email, display_name: registrations.append(
+        (email, display_name)
+    )
+
+    store._register_account("owner@example.com", "Owner")
+    store._register_account("owner@example.com", "Owner")
+
+    assert registrations == [("owner@example.com", "Owner")]
+
+
 def test_postgres_backend_translates_placeholders(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with Store(tmp_path / "study.sqlite3", "account-a") as store:

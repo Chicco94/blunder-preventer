@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -18,6 +20,11 @@ from .models import GameRecord, Puzzle
 
 class StorageError(OSError):
     """Raised when the configured database cannot be reached or initialized."""
+
+
+_POSTGRES_INITIALIZATION_LOCK = Lock()
+_INITIALIZED_POSTGRES_DATABASES: set[str] = set()
+_REGISTERED_POSTGRES_ACCOUNTS: set[tuple[str, str]] = set()
 
 
 def _streamlit_database_url() -> str:
@@ -63,8 +70,10 @@ class Store:
         database_url = configured_database_url()
         self.backend = "postgres" if database_url else "sqlite"
         if database_url:
+            self._database_key = hashlib.sha256(database_url.encode("utf-8")).hexdigest()
             self.connection = self._connect_postgres(database_url)
         else:
+            self._database_key = ""
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.connection = sqlite3.connect(self.path)
             self.connection.row_factory = sqlite3.Row
@@ -146,6 +155,17 @@ class Store:
             ) from None
 
     def _initialize(self) -> None:
+        if self.backend == "sqlite":
+            self._initialize_schema()
+            return
+
+        with _POSTGRES_INITIALIZATION_LOCK:
+            if self._database_key in _INITIALIZED_POSTGRES_DATABASES:
+                return
+            self._initialize_schema()
+            _INITIALIZED_POSTGRES_DATABASES.add(self._database_key)
+
+    def _initialize_schema(self) -> None:
         attempt_id_type = (
             "INTEGER PRIMARY KEY AUTOINCREMENT"
             if self.backend == "sqlite"
@@ -318,6 +338,17 @@ class Store:
             )
 
     def _register_account(self, email: str, display_name: str) -> None:
+        account_key = (self._database_key, self.account_id)
+        if self.backend == "postgres":
+            with _POSTGRES_INITIALIZATION_LOCK:
+                if account_key in _REGISTERED_POSTGRES_ACCOUNTS:
+                    return
+                self._upsert_account(email, display_name)
+                _REGISTERED_POSTGRES_ACCOUNTS.add(account_key)
+            return
+        self._upsert_account(email, display_name)
+
+    def _upsert_account(self, email: str, display_name: str) -> None:
         with self._transaction():
             self._execute(
                 """
