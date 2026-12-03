@@ -220,16 +220,11 @@ def _feedback_for_status(status: str) -> str | None:
 
 
 def _show_study_header(puzzle: dict[str, object]) -> None:
-    title_column, played_column, best_column = st.columns(
-        [1.0, 1.15, 1.15],
+    played_column, best_column = st.columns(
+        2,
         gap="small",
         vertical_alignment="center",
     )
-    with title_column:
-        st.markdown(
-            '<h1 class="bp-study-title">Studio</h1>',
-            unsafe_allow_html=True,
-        )
 
     played_score_cp = int(puzzle["played_score_cp"])
     best_score_cp = int(puzzle["best_score_cp"])
@@ -245,7 +240,6 @@ def _show_study_header(puzzle: dict[str, object]) -> None:
         f"{best_score_cp:+d} cp",
         delta=f"+{regret_cp} cp rispetto alla giocata",
     )
-    played_column.caption("Valutazioni Stockfish dal punto di vista del giocatore al tratto.")
 
 
 def _visible_puzzles(
@@ -326,7 +320,6 @@ def _show_study() -> None:
                 "last_username"
             )
             if not username:
-                st.title("Studio")
                 st.info(
                     "Per iniziare, apri **Importa partite** e inserisci il tuo username Chess.com."
                 )
@@ -392,7 +385,6 @@ def _show_study() -> None:
                     st.write("Linea suggerita: " + " ".join(solution))
 
             if not puzzles:
-                st.title("Studio")
                 st.sidebar.info("Non ci sono ancora esercizi.")
                 st.info("Importa le tue partite per creare i primi esercizi.")
             elif not visible:
@@ -405,8 +397,6 @@ def _show_study() -> None:
                         show_played_move_arrow,
                         feedback,
                     )
-                else:
-                    st.title("Studio")
                 st.sidebar.success("Tutti gli esercizi sono risolti.")
                 st.success("Ottimo lavoro! Non hai esercizi da risolvere.")
             else:
@@ -463,7 +453,6 @@ def study_page() -> None:
 
 
 def import_page() -> None:
-    st.title("Importa partite")
     st.write("Recupera le partite Chess.com e crea esercizi con Stockfish.")
     _show_settings()
 
@@ -480,12 +469,6 @@ def main() -> None:
         div[data-testid="stPageLink"] p {
             font-size: 0.78rem;
             line-height: 1.1;
-        }
-        .bp-study-title {
-            margin: 0;
-            font-size: 1.8rem;
-            font-weight: 650;
-            line-height: 1.15;
         }
         [data-testid="stMetric"] {
             padding: 0;
