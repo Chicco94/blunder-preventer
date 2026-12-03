@@ -219,6 +219,35 @@ def _feedback_for_status(status: str) -> str | None:
     }.get(status)
 
 
+def _show_study_header(puzzle: dict[str, object]) -> None:
+    title_column, played_column, best_column = st.columns(
+        [1.0, 1.15, 1.15],
+        gap="small",
+        vertical_alignment="center",
+    )
+    with title_column:
+        st.markdown(
+            '<h1 class="bp-study-title">Studio</h1>',
+            unsafe_allow_html=True,
+        )
+
+    played_score_cp = int(puzzle["played_score_cp"])
+    best_score_cp = int(puzzle["best_score_cp"])
+    regret_cp = int(puzzle["regret_cp"])
+    played_column.metric(
+        "Valutazione della mossa giocata",
+        f"{played_score_cp:+d} cp",
+        delta=f"-{regret_cp} cp rispetto alla migliore",
+        delta_color="inverse",
+    )
+    best_column.metric(
+        "Valutazione della mossa migliore",
+        f"{best_score_cp:+d} cp",
+        delta=f"+{regret_cp} cp rispetto alla giocata",
+    )
+    played_column.caption("Valutazioni Stockfish dal punto di vista del giocatore al tratto.")
+
+
 def _visible_puzzles(
     puzzles: list[dict[str, object]], show_solved: bool = False
 ) -> list[dict[str, object]]:
@@ -254,22 +283,6 @@ def _show_puzzle(
         move_arrow=played_move if show_played_move_arrow else None,
         feedback=feedback,
     )
-    played_score_cp = int(puzzle["played_score_cp"])
-    best_score_cp = int(puzzle["best_score_cp"])
-    regret_cp = int(puzzle["regret_cp"])
-    score_columns = st.columns(2)
-    score_columns[0].metric(
-        "Valutazione della mossa giocata",
-        f"{played_score_cp:+d} cp",
-        delta=f"-{regret_cp} cp rispetto alla migliore",
-        delta_color="inverse",
-    )
-    score_columns[1].metric(
-        "Valutazione della mossa migliore",
-        f"{best_score_cp:+d} cp",
-        delta=f"+{regret_cp} cp rispetto alla giocata",
-    )
-    st.caption("Valutazioni Stockfish dal punto di vista del giocatore al tratto.")
     with st.expander("Informazioni partita", expanded=False):
         st.write(f"**Partita:** {puzzle['white']} – {puzzle['black']}")
         st.write(
@@ -307,13 +320,13 @@ def _show_puzzle(
 
 
 def _show_study() -> None:
-    st.title("Studio")
     try:
         with _open_store() as store:
             username = st.session_state.get("active-username") or store.get_setting(
                 "last_username"
             )
             if not username:
+                st.title("Studio")
                 st.info(
                     "Per iniziare, apri **Importa partite** e inserisci il tuo username Chess.com."
                 )
@@ -379,10 +392,12 @@ def _show_study() -> None:
                     st.write("Linea suggerita: " + " ".join(solution))
 
             if not puzzles:
+                st.title("Studio")
                 st.sidebar.info("Non ci sono ancora esercizi.")
                 st.info("Importa le tue partite per creare i primi esercizi.")
             elif not visible:
                 if flash_puzzle and feedback:
+                    _show_study_header(flash_puzzle)
                     _show_puzzle(
                         store,
                         flash_puzzle,
@@ -390,6 +405,8 @@ def _show_study() -> None:
                         show_played_move_arrow,
                         feedback,
                     )
+                else:
+                    st.title("Studio")
                 st.sidebar.success("Tutti gli esercizi sono risolti.")
                 st.success("Ottimo lavoro! Non hai esercizi da risolvere.")
             else:
@@ -410,6 +427,7 @@ def _show_study() -> None:
                 selected_puzzle = next(
                     puzzle for puzzle in visible if str(puzzle["id"]) == selected_id
                 )
+                _show_study_header(selected_puzzle)
                 _show_puzzle(
                     store,
                     selected_puzzle,
@@ -452,6 +470,42 @@ def import_page() -> None:
 
 def main() -> None:
     st.set_page_config(page_title="Blunder Preventer", page_icon="♟", layout="wide")
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stPageLink"] a {
+            min-height: 1.55rem;
+            padding: 0.2rem 0.55rem;
+        }
+        div[data-testid="stPageLink"] p {
+            font-size: 0.78rem;
+            line-height: 1.1;
+        }
+        .bp-study-title {
+            margin: 0;
+            font-size: 1.8rem;
+            font-weight: 650;
+            line-height: 1.15;
+        }
+        [data-testid="stMetric"] {
+            padding: 0;
+        }
+        [data-testid="stMetricLabel"] {
+            font-size: 0.58rem !important;
+            line-height: 1.15;
+        }
+        [data-testid="stMetricValue"] {
+            font-size: 1rem !important;
+            line-height: 1.2;
+        }
+        [data-testid="stMetricDelta"] {
+            font-size: 0.58rem !important;
+            line-height: 1.15;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
     if not configured_database_url():
         st.error(
             "DATABASE_URL non configurata. Impostala nei Secrets di Streamlit "
