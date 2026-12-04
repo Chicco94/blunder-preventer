@@ -463,8 +463,8 @@ def main() -> None:
         """
         <style>
         div[data-testid="stPageLink"] a {
-            min-height: 1.55rem;
-            padding: 0.2rem 0.55rem;
+            min-height: 1.35rem;
+            padding: 0.1rem 0.25rem;
         }
         div[data-testid="stPageLink"] p {
             font-size: 0.78rem;
