@@ -4,6 +4,9 @@ import chess
 import chess.engine
 
 from blunder_preventer.analysis import (
+    BLUNDER_THRESHOLD_CP,
+    INACCURACY_THRESHOLD_CP,
+    MISTAKE_THRESHOLD_CP,
     AnalysisError,
     analyze_game,
     analyze_games,
@@ -36,6 +39,20 @@ def test_classifies_large_loss_and_missed_winning_position() -> None:
     assert classify_mistake(500, 0, 200) == "missed_win"
     assert classify_mistake(100, -200, 200) == "blunder"
     assert classify_mistake(300, 150, 200) is None
+
+
+def test_classifies_inaccuracy_mistake_and_blunder_at_cp_boundaries() -> None:
+    assert classify_mistake(500, 450, INACCURACY_THRESHOLD_CP) == "inaccuracy"
+    assert classify_mistake(500, 401, INACCURACY_THRESHOLD_CP) == "inaccuracy"
+    assert classify_mistake(500, 400, MISTAKE_THRESHOLD_CP) == "mistake"
+    assert classify_mistake(500, 301, MISTAKE_THRESHOLD_CP) == "mistake"
+    assert classify_mistake(500, 300, BLUNDER_THRESHOLD_CP) == "blunder"
+    assert classify_mistake(500, 0, BLUNDER_THRESHOLD_CP) == "missed_win"
+
+
+def test_import_threshold_can_filter_lower_severity_categories() -> None:
+    assert classify_mistake(500, 450, MISTAKE_THRESHOLD_CP) is None
+    assert classify_mistake(500, 400, BLUNDER_THRESHOLD_CP) is None
 
 
 def test_analyze_game_creates_a_puzzle_for_the_user_move() -> None:

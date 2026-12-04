@@ -88,7 +88,7 @@ I test usano PGN e risposte API sintetici; non richiedono un account Chess.com n
 
 ## Analisi e criteri
 
-Il valore iniziale della perdita minima è 200 centipawn, modificabile nell'interfaccia. Un'occasione mancata è segnalata quando il motore valuta la posizione come vincente (almeno +3,00) ma la mossa giocata fa perdere tale vantaggio; gli altri scarti sopra soglia sono classificati come errori gravi. I punteggi sono espressi dal punto di vista del giocatore che deve muovere, anche per le mosse del Nero.
+La classificazione usa la perdita rispetto alla mossa migliore: **errore lieve** da 50 centipawn, **errore** da 100 e **errore grave** da 200. Un'**occasione mancata** si verifica quando il motore valuta la posizione come vincente (almeno +3,00) ma la mossa giocata scende sotto tale soglia. Il filtro minimo d'importazione resta configurabile (default 200 cp): riducendolo si includono anche errori meno gravi. I punteggi sono espressi dal punto di vista del giocatore che deve muovere, anche per le mosse del Nero.
 
 Se le due linee principali differiscono meno di 50 centipawn, la posizione non viene proposta come esercizio a soluzione unica. Le valutazioni sono stime dipendenti da versione, profondità e configurazione del motore: le soglie servono come filtro didattico, non come giudizio assoluto sulla qualità di una partita. Il risultato dell'analisi può cambiare modificando le impostazioni.
 
@@ -103,7 +103,7 @@ Se le due linee principali differiscono meno di 50 centipawn, la posizione non v
 
 ## Licenze
 
-Il progetto è distribuito secondo i termini in [LICENSE](./LICENSE). Le dipendenze runtime sono `python-chess` e Streamlit: verificare le rispettive licenze prima di ridistribuire un pacchetto. Stockfish è un programma GPL-3.0 separato, non incluso nel repository; chi lo installa o ridistribuisce deve rispettare la licenza del motore.
+Il progetto è distribuito secondo i termini in [LICENSE](./LICENSE). Le icone SVG di valutazione in `blunder_preventer/assets/brilliance_v2/svg/` sono state fornite dall'utente, che ne dichiara il libero utilizzo. Le dipendenze runtime sono `python-chess` e Streamlit: verificare le rispettive licenze prima di ridistribuire un pacchetto. Stockfish è un programma GPL-3.0 separato, non incluso nel repository; chi lo installa o ridistribuisce deve rispettare la licenza del motore.
 
 ## Struttura
 

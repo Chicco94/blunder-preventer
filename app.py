@@ -11,8 +11,10 @@ import chess
 import streamlit as st
 
 from blunder_preventer.analysis import (
+    INACCURACY_THRESHOLD_CP,
     AnalysisError,
     analyze_games,
+    classify_mistake,
     find_stockfish_executable,
 )
 from blunder_preventer.chessboard import render_chessboard, resolve_drag_move
@@ -22,6 +24,13 @@ from blunder_preventer.storage import Store, configured_database_url
 
 APP_DIR = Path(os.environ.get("BLUNDER_PREVENTER_HOME", Path.home() / ".blunder-preventer"))
 DB_PATH = APP_DIR / "study.sqlite3"
+ICON_DIR = (
+    Path(__file__).resolve().parent
+    / "blunder_preventer"
+    / "assets"
+    / "brilliance_v2"
+    / "svg"
+)
 ACCOUNT_ID = "single-user"
 
 
@@ -148,7 +157,15 @@ def _show_settings() -> str | None:
         col1, col2 = st.columns(2)
         depth = col1.slider("Profondità analisi", min_value=8, max_value=24, value=14)
         threshold = col2.slider(
-            "Perdita minima (centipawn)", min_value=100, max_value=500, value=200, step=25
+            "Perdita minima (centipawn)",
+            min_value=50,
+            max_value=500,
+            value=200,
+            step=25,
+            help=(
+                "Classificazione: errore lieve da 50 cp, errore da 100 cp, "
+                "errore grave da 200 cp."
+            ),
         )
         force_import = st.checkbox(
             "Forza import partite già a DB",
@@ -219,6 +236,22 @@ def _feedback_for_status(status: str) -> str | None:
     }.get(status)
 
 
+def _move_category(puzzle: dict[str, object]) -> str:
+    return classify_mistake(
+        int(puzzle["best_score_cp"]),
+        int(puzzle["played_score_cp"]),
+        INACCURACY_THRESHOLD_CP,
+    ) or str(puzzle["category"])
+
+
+_CATEGORY_LABELS = {
+    "missed_win": ("missed_win.svg", "Occasione mancata"),
+    "blunder": ("blunder.svg", "Errore grave"),
+    "mistake": ("mistake.svg", "Errore"),
+    "inaccuracy": ("inaccuracy.svg", "Errore lieve"),
+}
+
+
 def _visible_puzzles(
     puzzles: list[dict[str, object]], show_solved: bool = False
 ) -> list[dict[str, object]]:
@@ -263,16 +296,38 @@ def _show_puzzle(
     played_score_cp = int(puzzle["played_score_cp"])
     best_score_cp = int(puzzle["best_score_cp"])
     regret_cp = int(puzzle["regret_cp"])
+    category = _move_category(puzzle)
+    category_icon, category_label = _CATEGORY_LABELS.get(category, ("mistake.svg", "Errore"))
     with evaluation_column:
-        st.metric(
-            "?!",
+        category_icon_column, category_metric_column = st.columns(
+            [1, 5],
+            gap="small",
+            vertical_alignment="center",
+        )
+        category_icon_column.image(
+            ICON_DIR / category_icon,
+            width=22,
+            alt=category_label,
+        )
+        category_metric_column.metric(
+            category_label,
             f"{played_score_cp:+d} cp",
             delta=f"-{regret_cp} cp",
             delta_color="inverse",
-            help="Valutazione della mossa giocata nella partita.",
+            help=f"Valutazione della mossa giocata: {category_label.lower()}.",
         )
-        st.metric(
-            "★",
+        best_icon_column, best_metric_column = st.columns(
+            [1, 5],
+            gap="small",
+            vertical_alignment="center",
+        )
+        best_icon_column.image(
+            ICON_DIR / "best.svg",
+            width=22,
+            alt="Mossa migliore",
+        )
+        best_metric_column.metric(
+            "Mossa migliore",
             f"{best_score_cp:+d} cp",
             delta=f"+{regret_cp} cp",
             help="Valutazione della mossa migliore secondo Stockfish.",
@@ -285,8 +340,7 @@ def _show_puzzle(
             f"**Mossa:** {puzzle['move_number']}"
         )
         st.write(
-            f"**Errore:** "
-            f"{'Occasione mancata' if puzzle['category'] == 'missed_win' else 'Errore grave'} · "
+            f"**Errore:** {category_label} · "
             f"**Mossa giocata:** {board.san(played_move)}"
         )
         if puzzle["game_url"]:

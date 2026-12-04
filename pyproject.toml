@@ -23,7 +23,15 @@ py-modules = ["app"]
 packages = ["blunder_preventer"]
 
 [tool.setuptools.package-data]
-blunder_preventer = ["assets/chessnut/*.svg", "assets/chessnut/*.txt"]
+blunder_preventer = [
+    "assets/chessnut/*.svg",
+    "assets/chessnut/*.txt",
+    "assets/brilliance_v2/svg/best.svg",
+    "assets/brilliance_v2/svg/blunder.svg",
+    "assets/brilliance_v2/svg/mistake.svg",
+    "assets/brilliance_v2/svg/inaccuracy.svg",
+    "assets/brilliance_v2/svg/missed_win.svg",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

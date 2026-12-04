@@ -18,6 +18,9 @@ from .models import GameRecord, Puzzle
 WINNING_SCORE_CP = 300
 SCORE_RANGE = 10_000
 AMBIGUOUS_MOVE_GAP_CP = 50
+INACCURACY_THRESHOLD_CP = 50
+MISTAKE_THRESHOLD_CP = 100
+BLUNDER_THRESHOLD_CP = 200
 
 
 def find_stockfish_executable() -> Path | None:
@@ -55,13 +58,19 @@ def _score_cp(score: chess.engine.Score | None) -> int:
 
 
 def classify_mistake(best_score_cp: int, played_score_cp: int, threshold_cp: int) -> str | None:
-    """Classify a missed win or a substantial evaluation loss from the mover's view."""
+    """Classify an evaluation loss from the mover's view if it meets the import threshold."""
     regret = best_score_cp - played_score_cp
     if regret < threshold_cp:
         return None
     if best_score_cp >= WINNING_SCORE_CP and played_score_cp < WINNING_SCORE_CP:
         return "missed_win"
-    return "blunder"
+    if regret >= BLUNDER_THRESHOLD_CP:
+        return "blunder"
+    if regret >= MISTAKE_THRESHOLD_CP:
+        return "mistake"
+    if regret >= INACCURACY_THRESHOLD_CP:
+        return "inaccuracy"
+    return None
 
 
 def _puzzle_id(game_url: str, fen: str, best_move: str) -> str:
