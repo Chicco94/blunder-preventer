@@ -499,10 +499,9 @@ def main() -> None:
     studio = st.Page(study_page, title="Studio", icon="♟", default=True)
     importer = st.Page(import_page, title="Importa partite", icon="📥")
     current_page = st.navigation([studio, importer], position="hidden")
-    nav_columns = st.columns(2)
-    nav_columns[0].page_link(studio, label="Studio", icon="♟")
-    nav_columns[1].page_link(importer, label="Importa partite", icon="📥")
-    st.divider()
+    st.sidebar.page_link(studio, label="Studio", icon="♟")
+    st.sidebar.page_link(importer, label="Importa partite", icon="📥")
+    st.sidebar.divider()
     current_page.run()
 
 
