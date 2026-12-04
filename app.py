@@ -219,29 +219,6 @@ def _feedback_for_status(status: str) -> str | None:
     }.get(status)
 
 
-def _show_study_header(puzzle: dict[str, object]) -> None:
-    played_column, best_column = st.columns(
-        2,
-        gap="small",
-        vertical_alignment="center",
-    )
-
-    played_score_cp = int(puzzle["played_score_cp"])
-    best_score_cp = int(puzzle["best_score_cp"])
-    regret_cp = int(puzzle["regret_cp"])
-    played_column.metric(
-        "Valutazione della mossa giocata",
-        f"{played_score_cp:+d} cp",
-        delta=f"-{regret_cp} cp rispetto alla migliore",
-        delta_color="inverse",
-    )
-    best_column.metric(
-        "Valutazione della mossa migliore",
-        f"{best_score_cp:+d} cp",
-        delta=f"+{regret_cp} cp rispetto alla giocata",
-    )
-
-
 def _visible_puzzles(
     puzzles: list[dict[str, object]], show_solved: bool = False
 ) -> list[dict[str, object]]:
@@ -271,12 +248,35 @@ def _show_puzzle(
 ) -> None:
     board = chess.Board(str(puzzle["fen"]))
     played_move = chess.Move.from_uci(str(puzzle["played_move"]))
-    result = render_chessboard(
-        str(puzzle["fen"]),
-        key=f"chessboard-{puzzle['id']}",
-        move_arrow=played_move if show_played_move_arrow else None,
-        feedback=feedback,
+    board_column, evaluation_column = st.columns(
+        [3, 1],
+        gap="medium",
+        vertical_alignment="top",
     )
+    with board_column:
+        result = render_chessboard(
+            str(puzzle["fen"]),
+            key=f"chessboard-{puzzle['id']}",
+            move_arrow=played_move if show_played_move_arrow else None,
+            feedback=feedback,
+        )
+    played_score_cp = int(puzzle["played_score_cp"])
+    best_score_cp = int(puzzle["best_score_cp"])
+    regret_cp = int(puzzle["regret_cp"])
+    with evaluation_column:
+        st.metric(
+            "?!",
+            f"{played_score_cp:+d} cp",
+            delta=f"-{regret_cp} cp",
+            delta_color="inverse",
+            help="Valutazione della mossa giocata nella partita.",
+        )
+        st.metric(
+            "★",
+            f"{best_score_cp:+d} cp",
+            delta=f"+{regret_cp} cp",
+            help="Valutazione della mossa migliore secondo Stockfish.",
+        )
     with st.expander("Informazioni partita", expanded=False):
         st.write(f"**Partita:** {puzzle['white']} – {puzzle['black']}")
         st.write(
@@ -389,7 +389,6 @@ def _show_study() -> None:
                 st.info("Importa le tue partite per creare i primi esercizi.")
             elif not visible:
                 if flash_puzzle and feedback:
-                    _show_study_header(flash_puzzle)
                     _show_puzzle(
                         store,
                         flash_puzzle,
@@ -417,7 +416,6 @@ def _show_study() -> None:
                 selected_puzzle = next(
                     puzzle for puzzle in visible if str(puzzle["id"]) == selected_id
                 )
-                _show_study_header(selected_puzzle)
                 _show_puzzle(
                     store,
                     selected_puzzle,
