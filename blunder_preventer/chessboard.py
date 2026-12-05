@@ -163,10 +163,15 @@ export default function(component) {
     board.appendChild(cell);
   }
 
-  if (data.move_arrow) {
+  for (const arrow of [
+    { move: data.move_arrow, color: "#e53935", marker: "played" },
+    { move: data.opponent_move_arrow, color: "#ff9800", marker: "opponent" },
+    { move: data.opponent_reply_arrow, color: "#2196f3", marker: "opponent-reply" },
+  ]) {
+    if (!arrow.move) continue;
     const squareOrder = new Map(data.squares.map((square, index) => [square.name, index]));
-    const from = squareOrder.get(data.move_arrow.from);
-    const to = squareOrder.get(data.move_arrow.to);
+    const from = squareOrder.get(arrow.move.from);
+    const to = squareOrder.get(arrow.move.to);
     if (from !== undefined && to !== undefined) {
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.classList.add("bp-move-arrow");
@@ -175,7 +180,8 @@ export default function(component) {
       svg.setAttribute("aria-hidden", "true");
       const defs = document.createElementNS(svg.namespaceURI, "defs");
       const marker = document.createElementNS(svg.namespaceURI, "marker");
-      marker.setAttribute("id", "bp-move-arrowhead");
+      const markerId = `bp-move-arrowhead-${arrow.marker}`;
+      marker.setAttribute("id", markerId);
       marker.setAttribute("viewBox", "0 0 10 10");
       marker.setAttribute("refX", "8");
       marker.setAttribute("refY", "5");
@@ -184,7 +190,7 @@ export default function(component) {
       marker.setAttribute("orient", "auto");
       const arrowhead = document.createElementNS(svg.namespaceURI, "path");
       arrowhead.setAttribute("d", "M 0 0 L 10 5 L 0 10 z");
-      arrowhead.setAttribute("fill", "#e53935");
+      arrowhead.setAttribute("fill", arrow.color);
       marker.appendChild(arrowhead);
       defs.appendChild(marker);
       svg.appendChild(defs);
@@ -193,11 +199,11 @@ export default function(component) {
       line.setAttribute("y1", `${Math.floor(from / 8) + 0.5}`);
       line.setAttribute("x2", `${to % 8 + 0.5}`);
       line.setAttribute("y2", `${Math.floor(to / 8) + 0.5}`);
-      line.setAttribute("stroke", "#e53935");
+      line.setAttribute("stroke", arrow.color);
       line.setAttribute("stroke-width", "0.12");
       line.setAttribute("stroke-linecap", "round");
       line.setAttribute("opacity", "0.82");
-      line.setAttribute("marker-end", "url(#bp-move-arrowhead)");
+      line.setAttribute("marker-end", `url(#${markerId})`);
       svg.appendChild(line);
       board.appendChild(svg);
     }
@@ -427,7 +433,12 @@ _CHESSBOARD = components.component(
 
 
 def build_board_data(
-    fen: str, *, move_arrow: chess.Move | None = None, feedback: str | None = None
+    fen: str,
+    *,
+    move_arrow: chess.Move | None = None,
+    opponent_move_arrow: chess.Move | None = None,
+    opponent_reply_arrow: chess.Move | None = None,
+    feedback: str | None = None,
 ) -> dict[str, object]:
     """Create a display and legal-move payload from a chess position."""
     board = chess.Board(fen)
@@ -477,6 +488,22 @@ def build_board_data(
             if move_arrow is not None
             else None
         ),
+        "opponent_move_arrow": (
+            {
+                "from": chess.square_name(opponent_move_arrow.from_square),
+                "to": chess.square_name(opponent_move_arrow.to_square),
+            }
+            if opponent_move_arrow is not None
+            else None
+        ),
+        "opponent_reply_arrow": (
+            {
+                "from": chess.square_name(opponent_reply_arrow.from_square),
+                "to": chess.square_name(opponent_reply_arrow.to_square),
+            }
+            if opponent_reply_arrow is not None
+            else None
+        ),
         "feedback": feedback,
         "piece_images": _PIECE_IMAGES,
         "turn": "white" if board.turn else "black",
@@ -510,11 +537,19 @@ def render_chessboard(
     *,
     key: str,
     move_arrow: chess.Move | None = None,
+    opponent_move_arrow: chess.Move | None = None,
+    opponent_reply_arrow: chess.Move | None = None,
     feedback: str | None = None,
 ):
     """Mount the interactive board and return its latest move event."""
     return _CHESSBOARD(
-        data=build_board_data(fen, move_arrow=move_arrow, feedback=feedback),
+        data=build_board_data(
+            fen,
+            move_arrow=move_arrow,
+            opponent_move_arrow=opponent_move_arrow,
+            opponent_reply_arrow=opponent_reply_arrow,
+            feedback=feedback,
+        ),
         default={"move": None},
         key=key,
         on_move_change=lambda: None,

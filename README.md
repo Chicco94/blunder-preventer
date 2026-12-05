@@ -19,6 +19,9 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Ricorda l'ultimo username Chess.com e rileva Stockfish automaticamente. Le partite già archiviate vengono saltate ai successivi import, a meno di attivare **Forza import partite già a DB**.
 - Visualizza i dettagli della partita sotto la scacchiera, in un pannello espandibile.
 - Può mostrare sulla scacchiera una freccia rossa sulla mossa giocata nella partita originale; l'opzione è configurabile nelle preferenze e disattivata per default.
+- Può mostrare in arancione la mossa dell'avversario che precede la posizione dell'esercizio; l'opzione è configurabile nelle preferenze e disattivata per default.
+- Può mostrare in blu la risposta dell'avversario successiva alla mossa giocata nella partita; anche questa opzione è configurabile e disattivata per default.
+- Per rendere disponibili le frecce arancione e blu negli esercizi già importati, rianalizzare le partite con **Forza import partite già a DB** attivo.
 - Usa pezzi SVG locali con licenza Apache 2.0, mantenendo attribuzione e licenza; non dipende da asset proprietari Chess.com.
 - Salva partite, problemi e tentativi in PostgreSQL nell'account personale. Il modulo storage mantiene SQLite per i test locali.
 - È configurata per uso personale monoutente, senza login; l'accesso deve essere limitato tramite le impostazioni private dell'hosting.
@@ -47,7 +50,7 @@ Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; a
 3. Premere **Importa e analizza**. L'avanzamento e gli errori di rete o del motore vengono mostrati nell'interfaccia.
 4. In **Studio**, selezionare un esercizio dalla sidebar e trascinare un pezzo su una casella evidenziata; le mosse illegali non sono selezionabili. Dopo la risposta, l'app mostra lo stato e passa automaticamente al prossimo esercizio. Attivare **Mostra anche i risolti** per consultare i problemi completati.
 5. Se un pedone raggiunge l'ultima traversa, scegliere il pezzo dal selettore che appare sulla scacchiera.
-6. Aprire **Preferenze** nella sidebar per decidere se rivelare la mossa migliore e la linea dopo la risposta, e se visualizzare la freccia rossa della mossa giocata.
+6. Aprire **Preferenze** nella sidebar per decidere se rivelare la mossa migliore e la linea dopo la risposta, e se visualizzare le frecce della mossa giocata (rossa), della precedente mossa avversaria (arancione) o della sua risposta successiva (blu).
 7. Nel pannello **Importa partite**, selezionare **Forza import partite già a DB** solo quando si vuole rianalizzare anche le partite già archiviate.
 
 ### Database PostgreSQL

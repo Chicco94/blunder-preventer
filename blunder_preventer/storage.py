@@ -208,6 +208,8 @@ class Store:
                 best_move TEXT NOT NULL,
                 solution TEXT NOT NULL,
                 played_move TEXT NOT NULL,
+                opponent_move TEXT,
+                opponent_reply TEXT,
                 category TEXT NOT NULL,
                 best_score_cp INTEGER NOT NULL,
                 played_score_cp INTEGER NOT NULL,
@@ -268,6 +270,8 @@ class Store:
                 best_move TEXT NOT NULL,
                 solution TEXT NOT NULL,
                 played_move TEXT NOT NULL,
+                opponent_move TEXT,
+                opponent_reply TEXT,
                 category TEXT NOT NULL,
                 best_score_cp INTEGER NOT NULL,
                 played_score_cp INTEGER NOT NULL,
@@ -331,6 +335,32 @@ class Store:
                 self._execute(
                     "ALTER TABLE puzzles ADD COLUMN review_status TEXT NOT NULL DEFAULT 'new'"
                 )
+        if "opponent_move" not in puzzle_columns:
+            with self._transaction():
+                self._execute("ALTER TABLE puzzles ADD COLUMN opponent_move TEXT")
+        if "opponent_reply" not in puzzle_columns:
+            with self._transaction():
+                self._execute("ALTER TABLE puzzles ADD COLUMN opponent_reply TEXT")
+        if self.backend == "sqlite":
+            with self._transaction():
+                column_rows = self._execute("PRAGMA table_info(account_puzzles)").fetchall()
+            account_puzzle_columns = {row["name"] for row in column_rows}
+        else:
+            with self._transaction():
+                column_rows = self._execute(
+                    """
+                    SELECT column_name AS name
+                    FROM information_schema.columns
+                    WHERE table_schema = current_schema() AND table_name = 'account_puzzles'
+                    """
+                ).fetchall()
+            account_puzzle_columns = {row["name"] for row in column_rows}
+        if "opponent_move" not in account_puzzle_columns:
+            with self._transaction():
+                self._execute("ALTER TABLE account_puzzles ADD COLUMN opponent_move TEXT")
+        if "opponent_reply" not in account_puzzle_columns:
+            with self._transaction():
+                self._execute("ALTER TABLE account_puzzles ADD COLUMN opponent_reply TEXT")
         with self._transaction():
             self._execute(
                 "CREATE INDEX IF NOT EXISTS puzzles_review_status_idx "
@@ -470,8 +500,9 @@ class Store:
                 INSERT INTO account_puzzles (
                     account_id, id, game_url, username, played_at, white, black,
                     result, move_number, fen, side_to_move, best_move, solution,
-                    played_move, category, best_score_cp, played_score_cp, regret_cp
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    played_move, opponent_move, opponent_reply, category, best_score_cp,
+                    played_score_cp, regret_cp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(account_id, id) DO UPDATE SET
                     game_url = excluded.game_url, username = excluded.username,
                     played_at = excluded.played_at, white = excluded.white,
@@ -479,6 +510,8 @@ class Store:
                     move_number = excluded.move_number, fen = excluded.fen,
                     side_to_move = excluded.side_to_move, best_move = excluded.best_move,
                     solution = excluded.solution, played_move = excluded.played_move,
+                    opponent_move = excluded.opponent_move,
+                    opponent_reply = excluded.opponent_reply,
                     category = excluded.category, best_score_cp = excluded.best_score_cp,
                     played_score_cp = excluded.played_score_cp, regret_cp = excluded.regret_cp
                 """,
@@ -498,6 +531,8 @@ class Store:
                         puzzle.best_move,
                         json.dumps(puzzle.solution),
                         puzzle.played_move,
+                        puzzle.opponent_move,
+                        puzzle.opponent_reply,
                         puzzle.category,
                         puzzle.best_score_cp,
                         puzzle.played_score_cp,

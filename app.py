@@ -278,9 +278,23 @@ def _show_puzzle(
     puzzles: list[dict[str, object]],
     show_played_move_arrow: bool = False,
     feedback: str | None = None,
+    show_opponent_move_arrow: bool = False,
+    show_opponent_reply_arrow: bool = False,
 ) -> None:
     board = chess.Board(str(puzzle["fen"]))
     played_move = chess.Move.from_uci(str(puzzle["played_move"]))
+    opponent_move_value = puzzle.get("opponent_move")
+    opponent_move = (
+        chess.Move.from_uci(str(opponent_move_value))
+        if opponent_move_value and show_opponent_move_arrow
+        else None
+    )
+    opponent_reply_value = puzzle.get("opponent_reply")
+    opponent_reply = (
+        chess.Move.from_uci(str(opponent_reply_value))
+        if opponent_reply_value and show_opponent_reply_arrow
+        else None
+    )
     board_column, evaluation_column = st.columns(
         [3, 1],
         gap="medium",
@@ -291,6 +305,8 @@ def _show_puzzle(
             str(puzzle["fen"]),
             key=f"chessboard-{puzzle['id']}",
             move_arrow=played_move if show_played_move_arrow else None,
+            opponent_move_arrow=opponent_move,
+            opponent_reply_arrow=opponent_reply,
             feedback=feedback,
         )
     played_score_cp = int(puzzle["played_score_cp"])
@@ -406,6 +422,41 @@ def _show_study() -> None:
                 store.set_setting(
                     "show_played_move_arrow", str(show_played_move_arrow).lower()
                 )
+                stored_show_opponent_move = (
+                    store.get_setting("show_opponent_move_arrow", "false") == "true"
+                )
+                st.session_state.setdefault(
+                    "show-opponent-move-arrow", stored_show_opponent_move
+                )
+                show_opponent_move_arrow = st.checkbox(
+                    "Mostra la mossa precedente dell'avversario",
+                    key="show-opponent-move-arrow",
+                    help=(
+                        "Disegna in arancione la mossa dell'avversario che ha preceduto "
+                        "l'esercizio."
+                    ),
+                )
+                store.set_setting(
+                    "show_opponent_move_arrow", str(show_opponent_move_arrow).lower()
+                )
+                stored_show_opponent_reply = (
+                    store.get_setting("show_opponent_reply_arrow", "false") == "true"
+                )
+                st.session_state.setdefault(
+                    "show-opponent-reply-arrow", stored_show_opponent_reply
+                )
+                show_opponent_reply_arrow = st.checkbox(
+                    "Mostra la risposta successiva dell'avversario",
+                    key="show-opponent-reply-arrow",
+                    help=(
+                        "Disegna in blu la mossa dell'avversario giocata dopo la tua "
+                        "nella partita originale."
+                    ),
+                )
+                store.set_setting(
+                    "show_opponent_reply_arrow",
+                    str(show_opponent_reply_arrow).lower(),
+                )
             puzzles = store.list_puzzles(str(username))
             show_solved = st.sidebar.checkbox(
                 "Mostra anche i risolti", value=False, key="show-solved"
@@ -449,6 +500,8 @@ def _show_study() -> None:
                         puzzles,
                         show_played_move_arrow,
                         feedback,
+                        show_opponent_move_arrow,
+                        show_opponent_reply_arrow,
                     )
                 st.sidebar.success("Tutti gli esercizi sono risolti.")
                 st.success("Ottimo lavoro! Non hai esercizi da risolvere.")
@@ -476,6 +529,8 @@ def _show_study() -> None:
                     puzzles,
                     show_played_move_arrow,
                     feedback,
+                    show_opponent_move_arrow,
+                    show_opponent_reply_arrow,
                 )
 
             with st.sidebar.expander("Dati account"):

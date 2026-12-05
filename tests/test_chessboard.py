@@ -40,6 +40,28 @@ def test_board_data_includes_played_move_arrow_when_enabled() -> None:
     assert data["move_arrow"] == {"from": "e2", "to": "e4"}
 
 
+def test_board_data_includes_opponents_previous_move_arrow() -> None:
+    board = chess.Board()
+    board.push_san("e4")
+    data = build_board_data(
+        board.fen(),
+        opponent_move_arrow=chess.Move.from_uci("e7e5"),
+    )
+
+    assert data["opponent_move_arrow"] == {"from": "e7", "to": "e5"}
+    assert data["move_arrow"] is None
+
+
+def test_board_data_includes_opponents_next_move_arrow() -> None:
+    data = build_board_data(
+        chess.STARTING_FEN,
+        opponent_reply_arrow=chess.Move.from_uci("e7e5"),
+    )
+
+    assert data["opponent_reply_arrow"] == {"from": "e7", "to": "e5"}
+    assert data["opponent_move_arrow"] is None
+
+
 def test_board_data_orients_played_move_arrow_with_black_at_the_bottom() -> None:
     board = chess.Board()
     board.push_san("e4")

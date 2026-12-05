@@ -76,6 +76,42 @@ def test_analyze_game_creates_a_puzzle_for_the_user_move() -> None:
     assert puzzle.played_move == "e2e4"
     assert puzzle.category == "missed_win"
     assert puzzle.solution[0] == "d4"
+    assert puzzle.opponent_move is None
+    assert puzzle.opponent_reply == "e7e5"
+
+
+def test_analyze_game_records_the_opponents_previous_move() -> None:
+    class LaterBlunderEngine(FakeEngine):
+        def analyse(self, board: chess.Board, limit: chess.engine.Limit, multipv: int = 1):
+            if board.fullmove_number == 2 and board.turn == chess.WHITE and multipv == 2:
+                return [
+                    {
+                        "score": chess.engine.PovScore(chess.engine.Cp(500), chess.WHITE),
+                        "pv": [chess.Move.from_uci("g1f3"), chess.Move.from_uci("g8f6")],
+                    },
+                    {
+                        "score": chess.engine.PovScore(chess.engine.Cp(100), chess.WHITE),
+                        "pv": [chess.Move.from_uci("d2d4")],
+                    },
+                ]
+            return super().analyse(board, limit, multipv)
+
+    game = GameRecord(
+        url="game-with-opponent-move",
+        pgn='[White "Alice"]\n[Black "Bob"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+        white="Alice",
+        black="Bob",
+        end_time=1,
+        time_class="rapid",
+        result="*",
+    )
+
+    puzzles = analyze_game(game, "alice", LaterBlunderEngine(), depth=10, threshold_cp=200)
+
+    assert len(puzzles) == 2
+    assert puzzles[1].move_number == 2
+    assert puzzles[1].opponent_move == "e7e5"
+    assert puzzles[1].opponent_reply == "b8c6"
 
 
 def test_analyze_game_ignores_close_alternative_moves() -> None:

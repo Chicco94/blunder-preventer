@@ -33,6 +33,8 @@ class Puzzle:
     best_score_cp: int
     played_score_cp: int
     regret_cp: int
+    opponent_move: str | None = None
+    opponent_reply: str | None = None
 
 
 @dataclass(frozen=True)

@@ -106,10 +106,17 @@ def analyze_game(
         raise AnalysisError(f"La partita {game.url} non appartiene a {username}.")
 
     board = parsed.board()
+    mainline_moves = list(parsed.mainline_moves())
     puzzles: list[Puzzle] = []
-    for move in parsed.mainline_moves():
+    for move_index, move in enumerate(mainline_moves):
         if board.turn == player_color:
             before_fen = board.fen()
+            opponent_move = board.peek() if board.move_stack else None
+            opponent_reply = (
+                mainline_moves[move_index + 1]
+                if move_index + 1 < len(mainline_moves)
+                else None
+            )
             best_infos = engine.analyse(board, chess.engine.Limit(depth=depth), multipv=2)
             if isinstance(best_infos, dict):
                 best_infos = [best_infos]
@@ -167,6 +174,12 @@ def analyze_game(
                             best_score_cp=best_score_cp,
                             played_score_cp=played_score_cp,
                             regret_cp=best_score_cp - played_score_cp,
+                            opponent_move=(
+                                opponent_move.uci() if opponent_move is not None else None
+                            ),
+                            opponent_reply=(
+                                opponent_reply.uci() if opponent_reply is not None else None
+                            ),
                         )
                     )
         else:

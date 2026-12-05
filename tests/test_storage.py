@@ -39,6 +39,8 @@ def _records() -> tuple[GameRecord, Puzzle]:
         best_score_cp=300,
         played_score_cp=0,
         regret_cp=300,
+        opponent_move="e7e5",
+        opponent_reply="g8f6",
     )
     return game, puzzle
 
@@ -54,6 +56,8 @@ def test_storage_caches_analysis_attempts_and_deletes_user_data(tmp_path) -> Non
 
         rows = store.list_puzzles("ALICE")
         assert len(rows) == 1
+        assert rows[0]["opponent_move"] == "e7e5"
+        assert rows[0]["opponent_reply"] == "g8f6"
         assert rows[0]["attempts"] == 1
         assert rows[0]["correct_attempts"] == 1
         assert store.analyzed_game_count("alice") == 1
@@ -64,6 +68,19 @@ def test_storage_caches_analysis_attempts_and_deletes_user_data(tmp_path) -> Non
         store.delete_user_data("Alice")
         assert store.list_puzzles("Alice") == []
         assert store.analyzed_game_count("Alice") == 0
+
+
+def test_storage_adds_opponent_move_column_to_existing_database(tmp_path) -> None:
+    database_path = tmp_path / "study.sqlite3"
+    with Store(database_path, "account-a") as store:
+        store._execute("ALTER TABLE account_puzzles DROP COLUMN opponent_move")
+        store._execute("ALTER TABLE account_puzzles DROP COLUMN opponent_reply")
+
+    with Store(database_path, "account-a") as store:
+        columns = store._execute("PRAGMA table_info(account_puzzles)").fetchall()
+
+    assert "opponent_move" in {row["name"] for row in columns}
+    assert "opponent_reply" in {row["name"] for row in columns}
 
 
 def test_review_status_transitions_and_is_preserved_when_analysis_is_refreshed(
