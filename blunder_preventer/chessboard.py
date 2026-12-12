@@ -345,8 +345,11 @@ export default function(component) {
   let ghost = null;
   let promotionPicker = null;
   const squareAt = (target) => target instanceof Element ? target.closest(".bp-square") : null;
+  const boardRoot = board.getRootNode();
   const elementAtPointer = (event) =>
-    document.elementFromPoint(event.clientX, event.clientY) ?? event.target;
+    boardRoot.elementFromPoint?.(event.clientX, event.clientY) ??
+    document.elementFromPoint(event.clientX, event.clientY) ??
+    event.target;
   board.addEventListener("contextmenu", (event) => {
     if (data.user_arrows_enabled && squareAt(event.target)) event.preventDefault();
   });

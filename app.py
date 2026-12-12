@@ -341,9 +341,14 @@ def _show_puzzle(
     user_arrows_enabled: bool = True,
 ) -> None:
     puzzle_id = str(puzzle["id"])
+    solution_active = st.session_state.get("show-solution-puzzle") == puzzle_id
     show_column, next_column = st.columns(2)
     with show_column:
-        if st.button("Mostra soluzione", key=f"show-solution-{puzzle_id}"):
+        if solution_active:
+            if st.button("Torna all'esercizio", key=f"hide-solution-{puzzle_id}"):
+                st.session_state.pop("show-solution-puzzle", None)
+                st.rerun()
+        elif st.button("Mostra soluzione", key=f"show-solution-{puzzle_id}"):
             try:
                 _puzzle_solution_moves(puzzle)
                 store.mark_solution_revealed(puzzle_id)
@@ -365,7 +370,6 @@ def _show_puzzle(
                 st.session_state.pop("show-solution-puzzle", None)
                 st.rerun()
 
-    solution_active = st.session_state.get("show-solution-puzzle") == puzzle_id
     solution_moves = _puzzle_solution_moves(puzzle) if solution_active else None
     board = chess.Board(str(puzzle["fen"]))
     played_move = chess.Move.from_uci(str(puzzle["played_move"]))
