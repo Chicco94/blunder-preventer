@@ -22,12 +22,14 @@ CREATE TABLE IF NOT EXISTS puzzles (
     best_move TEXT NOT NULL,
     solution TEXT NOT NULL,
     played_move TEXT NOT NULL,
+    error_type TEXT,
     category TEXT NOT NULL,
     best_score_cp INTEGER NOT NULL,
     played_score_cp INTEGER NOT NULL,
     regret_cp INTEGER NOT NULL,
     review_status TEXT NOT NULL DEFAULT 'new'
 );
+ALTER TABLE puzzles ADD COLUMN IF NOT EXISTS error_type TEXT;
 
 CREATE TABLE IF NOT EXISTS attempts (
     id BIGSERIAL PRIMARY KEY,
@@ -82,6 +84,7 @@ CREATE TABLE IF NOT EXISTS account_puzzles (
     best_move TEXT NOT NULL,
     solution TEXT NOT NULL,
     played_move TEXT NOT NULL,
+    error_type TEXT,
     category TEXT NOT NULL,
     best_score_cp INTEGER NOT NULL,
     played_score_cp INTEGER NOT NULL,
@@ -92,6 +95,7 @@ CREATE TABLE IF NOT EXISTS account_puzzles (
     FOREIGN KEY (account_id, game_url)
         REFERENCES account_games(account_id, url) ON DELETE CASCADE
 );
+ALTER TABLE account_puzzles ADD COLUMN IF NOT EXISTS error_type TEXT;
 
 CREATE TABLE IF NOT EXISTS account_attempts (
     id BIGSERIAL PRIMARY KEY,

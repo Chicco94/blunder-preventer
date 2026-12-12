@@ -251,13 +251,29 @@ _CATEGORY_LABELS = {
     "inaccuracy": ("inaccuracy.svg", "Errore lieve"),
 }
 
+_ERROR_TYPE_LABELS = {
+    "opening": "Errore di apertura",
+    "tactical": "Errore tattico",
+    "positional": "Errore posizionale",
+    "endgame": "Errore in fase finale",
+    "unclassified": "Non classificato",
+}
+
 
 def _visible_puzzles(
-    puzzles: list[dict[str, object]], show_solved: bool = False
+    puzzles: list[dict[str, object]],
+    show_solved: bool = False,
+    error_types: set[str] | None = None,
 ) -> list[dict[str, object]]:
-    if show_solved:
-        return puzzles
-    return [puzzle for puzzle in puzzles if puzzle["review_status"] != "resolved"]
+    return [
+        puzzle
+        for puzzle in puzzles
+        if (show_solved or puzzle["review_status"] != "resolved")
+        and (
+            error_types is None
+            or str(puzzle.get("error_type") or "unclassified") in error_types
+        )
+    ]
 
 
 def _next_pending_puzzle_id(
@@ -314,6 +330,8 @@ def _show_puzzle(
     regret_cp = int(puzzle["regret_cp"])
     category = _move_category(puzzle)
     category_icon, category_label = _CATEGORY_LABELS.get(category, ("mistake.svg", "Errore"))
+    error_type = str(puzzle.get("error_type") or "unclassified")
+    error_type_label = _ERROR_TYPE_LABELS.get(error_type, _ERROR_TYPE_LABELS["unclassified"])
     with evaluation_column:
         category_icon_column, category_metric_column = st.columns(
             [1, 5],
@@ -348,6 +366,7 @@ def _show_puzzle(
             delta=f"+{regret_cp} cp",
             help="Valutazione della mossa migliore secondo Stockfish.",
         )
+        st.caption(f"Tipo di errore: {error_type_label}")
     with st.expander("Informazioni partita", expanded=False):
         st.write(f"**Partita:** {puzzle['white']} – {puzzle['black']}")
         st.write(
@@ -458,10 +477,18 @@ def _show_study() -> None:
                     str(show_opponent_reply_arrow).lower(),
                 )
             puzzles = store.list_puzzles(str(username))
+            selected_error_types = st.sidebar.multiselect(
+                "Filtra per tipo di errore",
+                options=list(_ERROR_TYPE_LABELS),
+                format_func=lambda error_type: _ERROR_TYPE_LABELS[error_type],
+                key="error-type-filter",
+                placeholder="Tutti i tipi",
+            )
             show_solved = st.sidebar.checkbox(
                 "Mostra anche i risolti", value=False, key="show-solved"
             )
-            visible = _visible_puzzles(puzzles, show_solved)
+            error_type_filter = set(selected_error_types) or None
+            visible = _visible_puzzles(puzzles, show_solved, error_type_filter)
             statuses = {
                 status: sum(1 for puzzle in puzzles if puzzle["review_status"] == status)
                 for status in Store.REVIEW_LABELS
@@ -503,8 +530,15 @@ def _show_study() -> None:
                         show_opponent_move_arrow,
                         show_opponent_reply_arrow,
                     )
-                st.sidebar.success("Tutti gli esercizi sono risolti.")
-                st.success("Ottimo lavoro! Non hai esercizi da risolvere.")
+                matching_puzzles = _visible_puzzles(
+                    puzzles, show_solved=True, error_types=error_type_filter
+                )
+                if not matching_puzzles:
+                    st.sidebar.info("Nessun esercizio corrisponde al filtro selezionato.")
+                    st.info("Modifica il filtro per visualizzare altri esercizi.")
+                else:
+                    st.sidebar.success("Tutti gli esercizi corrispondenti sono risolti.")
+                    st.success("Ottimo lavoro! Non hai esercizi da risolvere.")
             else:
                 visible_ids = [str(puzzle["id"]) for puzzle in visible]
                 if queued_id in visible_ids:
@@ -526,7 +560,7 @@ def _show_study() -> None:
                 _show_puzzle(
                     store,
                     selected_puzzle,
-                    puzzles,
+                    visible,
                     show_played_move_arrow,
                     feedback,
                     show_opponent_move_arrow,

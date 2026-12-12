@@ -10,6 +10,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Legge e valida i PGN e identifica le mosse del giocatore indicato.
 - Analizza le posizioni con un eseguibile Stockfish locale, tramite UCI e `python-chess`.
 - Seleziona errori con una perdita configurabile in centipawn e occasioni di vittoria mancate; evita posizioni con mosse migliori di valore quasi equivalente.
+- Classifica ogni esercizio come errore di apertura, tattico, posizionale o di finale; permette di filtrare gli esercizi per tipo nella sidebar.
 - Genera problemi con scacchiera, posizione di partenza, mossa e linea suggerite, oltre ai dati della partita d'origine.
 - Permette di risolvere ogni esercizio trascinando i pezzi sulla scacchiera interattiva e registra i tentativi.
 - Separa lo **Studio** dall'**Importa partite** e mostra la coda degli esercizi nella sidebar.
@@ -22,6 +23,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Può mostrare in arancione la mossa dell'avversario che precede la posizione dell'esercizio; l'opzione è configurabile nelle preferenze e disattivata per default.
 - Può mostrare in blu la risposta dell'avversario successiva alla mossa giocata nella partita; anche questa opzione è configurabile e disattivata per default.
 - Per rendere disponibili le frecce arancione e blu negli esercizi già importati, rianalizzare le partite con **Forza import partite già a DB** attivo.
+- Per classificare gli esercizi già archiviati, rianalizzare le partite con **Forza import partite già a DB** attivo. Gli esercizi non ancora rianalizzati sono indicati come non classificati.
 - Usa pezzi SVG locali con licenza Apache 2.0, mantenendo attribuzione e licenza; non dipende da asset proprietari Chess.com.
 - Salva partite, problemi e tentativi in PostgreSQL nell'account personale. Il modulo storage mantiene SQLite per i test locali.
 - È configurata per uso personale monoutente, senza login; l'accesso deve essere limitato tramite le impostazioni private dell'hosting.
@@ -92,6 +94,16 @@ I test usano PGN e risposte API sintetici; non richiedono un account Chess.com n
 ## Analisi e criteri
 
 La classificazione usa la perdita rispetto alla mossa migliore: **errore lieve** da 50 centipawn, **errore** da 100 e **errore grave** da 200. Un'**occasione mancata** si verifica quando il motore valuta la posizione come vincente (almeno +3,00) ma la mossa giocata scende sotto tale soglia. Il filtro minimo d'importazione resta configurabile (default 200 cp): riducendolo si includono anche errori meno gravi. I punteggi sono espressi dal punto di vista del giocatore che deve muovere, anche per le mosse del Nero.
+
+Il tipo d'errore è una classificazione euristica singola: le prime 10 mosse sono apertura; successivamente, le posizioni senza donne e con materiale non-pedone complessivo fino a 26 pedoni (cavallo/alfiere 3, torre 5, donna 9) sono finali; nelle altre posizioni, una cattura, uno scacco o una promozione nella mossa migliore del motore o nella risposta immediata prevista dopo la mossa giocata indica un errore tattico; gli altri casi sono classificati come posizionali. La categoria di fase ha priorità su quella tattica. È una stima pratica, non una diagnosi scacchistica garantita.
+
+Per aggiungere il campo di classificazione al database Prisma, eseguire:
+
+```sql
+ALTER TABLE account_puzzles ADD COLUMN IF NOT EXISTS error_type TEXT;
+```
+
+Le righe esistenti restano `NULL` finché le relative partite non vengono rianalizzate.
 
 Se le due linee principali differiscono meno di 50 centipawn, la posizione non viene proposta come esercizio a soluzione unica. Le valutazioni sono stime dipendenti da versione, profondità e configurazione del motore: le soglie servono come filtro didattico, non come giudizio assoluto sulla qualità di una partita. Il risultato dell'analisi può cambiare modificando le impostazioni.
 

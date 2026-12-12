@@ -43,6 +43,21 @@ def test_solved_exercises_are_hidden_by_default() -> None:
     ]
 
 
+def test_exercises_can_be_filtered_by_error_type() -> None:
+    puzzles = [
+        {"id": "opening", "review_status": "new", "error_type": "opening"},
+        {"id": "tactical", "review_status": "new", "error_type": "tactical"},
+        {"id": "legacy", "review_status": "new", "error_type": None},
+    ]
+
+    assert [
+        row["id"] for row in _visible_puzzles(puzzles, error_types={"tactical"})
+    ] == ["tactical"]
+    assert [
+        row["id"] for row in _visible_puzzles(puzzles, error_types={"unclassified"})
+    ] == ["legacy"]
+
+
 def test_next_puzzle_advances_in_sidebar_order_and_skips_resolved() -> None:
     puzzles = [
         {"id": "first", "review_status": "new"},

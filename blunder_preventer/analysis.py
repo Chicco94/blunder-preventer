@@ -21,6 +21,14 @@ AMBIGUOUS_MOVE_GAP_CP = 50
 INACCURACY_THRESHOLD_CP = 50
 MISTAKE_THRESHOLD_CP = 100
 BLUNDER_THRESHOLD_CP = 200
+OPENING_LAST_MOVE = 10
+ENDGAME_MAX_NON_PAWN_MATERIAL_CP = 2600
+PIECE_MATERIAL_CP = {
+    chess.KNIGHT: 300,
+    chess.BISHOP: 300,
+    chess.ROOK: 500,
+    chess.QUEEN: 900,
+}
 
 
 def find_stockfish_executable() -> Path | None:
@@ -73,6 +81,42 @@ def classify_mistake(best_score_cp: int, played_score_cp: int, threshold_cp: int
     return None
 
 
+def _is_forcing_tactical_move(board: chess.Board, move: chess.Move) -> bool:
+    return move in board.legal_moves and (
+        board.is_capture(move) or board.gives_check(move) or move.promotion is not None
+    )
+
+
+def classify_error_type(
+    board: chess.Board,
+    move_number: int,
+    best_move: chess.Move,
+    played_move: chess.Move,
+    opponent_reply: chess.Move | None,
+) -> str:
+    """Classify an error by game phase, then by immediate forcing tactics."""
+    if move_number <= OPENING_LAST_MOVE:
+        return "opening"
+
+    non_pawn_material = sum(
+        len(board.pieces(piece_type, color)) * PIECE_MATERIAL_CP[piece_type]
+        for color in chess.COLORS
+        for piece_type in PIECE_MATERIAL_CP
+    )
+    if not board.queens and non_pawn_material <= ENDGAME_MAX_NON_PAWN_MATERIAL_CP:
+        return "endgame"
+
+    if _is_forcing_tactical_move(board, best_move):
+        return "tactical"
+
+    played_position = board.copy()
+    played_position.push(played_move)
+    if opponent_reply and _is_forcing_tactical_move(played_position, opponent_reply):
+        return "tactical"
+
+    return "positional"
+
+
 def _puzzle_id(game_url: str, fen: str, best_move: str) -> str:
     value = f"{game_url}\0{fen}\0{best_move}"
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -111,6 +155,7 @@ def analyze_game(
     for move_index, move in enumerate(mainline_moves):
         if board.turn == player_color:
             before_fen = board.fen()
+            move_number = board.fullmove_number
             opponent_move = board.peek() if board.move_stack else None
             opponent_reply = (
                 mainline_moves[move_index + 1]
@@ -136,6 +181,7 @@ def analyze_game(
             )
             board.push(move)
             played_info = engine.analyse(board, chess.engine.Limit(depth=depth))
+            played_pv = played_info.get("pv", [])
             played_score = played_info["score"].pov(player_color)
             best_score_cp = _score_cp(best_score)
             played_score_cp = _score_cp(played_score)
@@ -164,7 +210,7 @@ def analyze_game(
                             white=game.white,
                             black=game.black,
                             result=parsed.headers.get("Result", game.result),
-                            move_number=board.fullmove_number - int(player_color == chess.BLACK),
+                            move_number=move_number,
                             fen=before_fen,
                             side_to_move="white" if player_color else "black",
                             best_move=best_move.uci(),
@@ -174,6 +220,13 @@ def analyze_game(
                             best_score_cp=best_score_cp,
                             played_score_cp=played_score_cp,
                             regret_cp=best_score_cp - played_score_cp,
+                            error_type=classify_error_type(
+                                chess.Board(before_fen),
+                                move_number,
+                                best_move,
+                                move,
+                                played_pv[0] if played_pv else None,
+                            ),
                             opponent_move=(
                                 opponent_move.uci() if opponent_move is not None else None
                             ),

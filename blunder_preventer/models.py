@@ -33,6 +33,7 @@ class Puzzle:
     best_score_cp: int
     played_score_cp: int
     regret_cp: int
+    error_type: str | None = None
     opponent_move: str | None = None
     opponent_reply: str | None = None
 

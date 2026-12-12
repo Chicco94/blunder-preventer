@@ -10,6 +10,7 @@ from blunder_preventer.analysis import (
     AnalysisError,
     analyze_game,
     analyze_games,
+    classify_error_type,
     classify_mistake,
     find_stockfish_executable,
 )
@@ -55,6 +56,70 @@ def test_import_threshold_can_filter_lower_severity_categories() -> None:
     assert classify_mistake(500, 400, BLUNDER_THRESHOLD_CP) is None
 
 
+def test_error_type_prioritizes_opening_then_endgame() -> None:
+    opening = chess.Board()
+    assert (
+        classify_error_type(
+            opening,
+            10,
+            chess.Move.from_uci("e2e4"),
+            chess.Move.from_uci("d2d4"),
+            None,
+        )
+        == "opening"
+    )
+
+    endgame = chess.Board("8/8/8/8/8/2k5/8/K7 w - - 0 20")
+    assert (
+        classify_error_type(
+            endgame,
+            20,
+            chess.Move.from_uci("a1b1"),
+            chess.Move.from_uci("a1b1"),
+            None,
+        )
+        == "endgame"
+    )
+
+
+def test_error_type_detects_tactical_and_positional_errors() -> None:
+    tactical = chess.Board("3qk3/8/8/3p4/4P3/8/8/3QK3 w - - 0 20")
+    assert (
+        classify_error_type(
+            tactical,
+            20,
+            chess.Move.from_uci("e4d5"),
+            chess.Move.from_uci("e4e5"),
+            None,
+        )
+        == "tactical"
+    )
+
+    tactical_reply = chess.Board("3qk3/8/8/3B4/4P3/8/8/3QK3 w - - 0 20")
+    assert (
+        classify_error_type(
+            tactical_reply,
+            20,
+            chess.Move.from_uci("d1d2"),
+            chess.Move.from_uci("e4e5"),
+            chess.Move.from_uci("d8d5"),
+        )
+        == "tactical"
+    )
+
+    positional = chess.Board()
+    assert (
+        classify_error_type(
+            positional,
+            11,
+            chess.Move.from_uci("d2d4"),
+            chess.Move.from_uci("e2e4"),
+            None,
+        )
+        == "positional"
+    )
+
+
 def test_analyze_game_creates_a_puzzle_for_the_user_move() -> None:
     game = GameRecord(
         url="https://www.chess.com/game/live/1",
@@ -78,6 +143,7 @@ def test_analyze_game_creates_a_puzzle_for_the_user_move() -> None:
     assert puzzle.solution[0] == "d4"
     assert puzzle.opponent_move is None
     assert puzzle.opponent_reply == "e7e5"
+    assert puzzle.error_type == "opening"
 
 
 def test_analyze_game_records_the_opponents_previous_move() -> None:
