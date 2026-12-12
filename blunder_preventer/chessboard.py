@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable
 from pathlib import Path
 
 import chess
@@ -163,11 +164,17 @@ export default function(component) {
     board.appendChild(cell);
   }
 
-  for (const arrow of [
+  const arrows = [
     { move: data.move_arrow, color: "#e53935", marker: "played" },
     { move: data.opponent_move_arrow, color: "#ff9800", marker: "opponent" },
     { move: data.opponent_reply_arrow, color: "#2196f3", marker: "opponent-reply" },
-  ]) {
+    ...(data.user_arrows || []).map((move, index) => ({
+      move,
+      color: "#8e44ad",
+      marker: `user-${index}`,
+    })),
+  ];
+  for (const arrow of arrows) {
     if (!arrow.move) continue;
     const squareOrder = new Map(data.squares.map((square, index) => [square.name, index]));
     const from = squareOrder.get(arrow.move.from);
@@ -305,9 +312,15 @@ export default function(component) {
   }
 
   let draggedFrom = null;
+  let annotatedFrom = null;
   let ghost = null;
   let promotionPicker = null;
   const squareAt = (target) => target instanceof Element ? target.closest(".bp-square") : null;
+  const elementAtPointer = (event) =>
+    document.elementFromPoint(event.clientX, event.clientY) ?? event.target;
+  board.addEventListener("contextmenu", (event) => {
+    if (data.user_arrows_enabled && squareAt(event.target)) event.preventDefault();
+  });
   const submitMove = (from, to, promotion) => {
     setStateValue("move", {
       from,
@@ -367,6 +380,13 @@ export default function(component) {
 
   board.addEventListener("pointerdown", (event) => {
     const source = squareAt(event.target);
+    if (event.button === 2) {
+      if (!data.user_arrows_enabled || !source) return;
+      event.preventDefault();
+      board.setPointerCapture(event.pointerId);
+      annotatedFrom = source.dataset.square;
+      return;
+    }
     if (!source || !moveTargets.has(source.dataset.square) || event.button !== 0) return;
     event.preventDefault();
     board.setPointerCapture(event.pointerId);
@@ -393,9 +413,27 @@ export default function(component) {
   });
 
   board.addEventListener("pointerup", (event) => {
+    if (annotatedFrom) {
+      const destination = squareAt(elementAtPointer(event));
+      const to = destination?.dataset.square;
+      const from = annotatedFrom;
+      annotatedFrom = null;
+      if (to && to !== from) {
+        const arrows = [...(data.user_arrows || [])];
+        const existingIndex = arrows.findIndex(
+          (arrow) => arrow.from === from && arrow.to === to
+        );
+        if (existingIndex >= 0) {
+          arrows.splice(existingIndex, 1);
+        } else {
+          arrows.push({ from, to });
+        }
+        setStateValue("user_arrows", arrows);
+      }
+      return;
+    }
     if (!draggedFrom) return;
-    const hit = parentElement.elementFromPoint?.(event.clientX, event.clientY);
-    const destination = squareAt(hit ?? event.target);
+    const destination = squareAt(elementAtPointer(event));
     const to = destination?.dataset.square;
     const options = to ? moveTargets.get(draggedFrom)?.get(to) : null;
     if (options) {
@@ -420,7 +458,10 @@ export default function(component) {
     promotionPicker.remove();
     promotionPicker = null;
   });
-  board.addEventListener("pointercancel", clearDrag);
+  board.addEventListener("pointercancel", () => {
+    annotatedFrom = null;
+    clearDrag();
+  });
 }
 """
 
@@ -438,6 +479,8 @@ def build_board_data(
     move_arrow: chess.Move | None = None,
     opponent_move_arrow: chess.Move | None = None,
     opponent_reply_arrow: chess.Move | None = None,
+    user_arrows: object = None,
+    user_arrows_enabled: bool = True,
     feedback: str | None = None,
 ) -> dict[str, object]:
     """Create a display and legal-move payload from a chess position."""
@@ -446,6 +489,23 @@ def build_board_data(
         raise ValueError("La mossa da mostrare sulla scacchiera non è legale.")
     if feedback not in {None, "success", "error", "warning"}:
         raise ValueError("Tipo di feedback sulla scacchiera non valido.")
+    serialized_user_arrows: list[dict[str, str]] = []
+    if user_arrows is not None and not isinstance(user_arrows, list):
+        raise ValueError("Le frecce personalizzate non sono valide.")
+    for arrow in user_arrows or []:
+        if not isinstance(arrow, dict):
+            raise ValueError("Una freccia personalizzata non è valida.")
+        from_square = arrow.get("from")
+        to_square = arrow.get("to")
+        if (
+            not isinstance(from_square, str)
+            or not isinstance(to_square, str)
+            or from_square not in chess.SQUARE_NAMES
+            or to_square not in chess.SQUARE_NAMES
+            or from_square == to_square
+        ):
+            raise ValueError("Una freccia personalizzata non è valida.")
+        serialized_user_arrows.append({"from": from_square, "to": to_square})
     ranks = range(7, -1, -1) if board.turn == chess.WHITE else range(8)
     files = range(8) if board.turn == chess.WHITE else range(7, -1, -1)
     squares: list[dict[str, object]] = []
@@ -504,6 +564,8 @@ def build_board_data(
             if opponent_reply_arrow is not None
             else None
         ),
+        "user_arrows": serialized_user_arrows,
+        "user_arrows_enabled": user_arrows_enabled,
         "feedback": feedback,
         "piece_images": _PIECE_IMAGES,
         "turn": "white" if board.turn else "black",
@@ -539,6 +601,9 @@ def render_chessboard(
     move_arrow: chess.Move | None = None,
     opponent_move_arrow: chess.Move | None = None,
     opponent_reply_arrow: chess.Move | None = None,
+    user_arrows: object = None,
+    user_arrows_enabled: bool = True,
+    on_user_arrows_change: Callable[[], None] | None = None,
     feedback: str | None = None,
 ):
     """Mount the interactive board and return its latest move event."""
@@ -548,11 +613,14 @@ def render_chessboard(
             move_arrow=move_arrow,
             opponent_move_arrow=opponent_move_arrow,
             opponent_reply_arrow=opponent_reply_arrow,
+            user_arrows=user_arrows,
+            user_arrows_enabled=user_arrows_enabled,
             feedback=feedback,
         ),
-        default={"move": None},
+        default={"move": None, "user_arrows": []},
         key=key,
         on_move_change=lambda: None,
+        on_user_arrows_change=on_user_arrows_change or (lambda: None),
         width="stretch",
         height=570,
     )

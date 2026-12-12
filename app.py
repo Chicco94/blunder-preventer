@@ -288,6 +288,19 @@ def _next_pending_puzzle_id(
     return current_id if next_status != "resolved" else None
 
 
+def _save_user_arrows(puzzle_id: str) -> None:
+    component_state = st.session_state.get(f"chessboard-{puzzle_id}", {})
+    if not isinstance(component_state, dict):
+        raise ValueError("Lo stato delle frecce personalizzate non è valido.")
+    arrows = component_state.get("user_arrows", [])
+    if not isinstance(arrows, list):
+        raise ValueError("Lo stato delle frecce personalizzate non è valido.")
+    arrows_by_puzzle = st.session_state.setdefault("board-user-arrows", {})
+    if not isinstance(arrows_by_puzzle, dict):
+        raise ValueError("Lo stato delle frecce personalizzate non è valido.")
+    arrows_by_puzzle[puzzle_id] = arrows
+
+
 def _show_puzzle(
     store: Store,
     puzzle: dict[str, object],
@@ -296,6 +309,7 @@ def _show_puzzle(
     feedback: str | None = None,
     show_opponent_move_arrow: bool = False,
     show_opponent_reply_arrow: bool = False,
+    user_arrows_enabled: bool = True,
 ) -> None:
     board = chess.Board(str(puzzle["fen"]))
     played_move = chess.Move.from_uci(str(puzzle["played_move"]))
@@ -311,6 +325,11 @@ def _show_puzzle(
         if opponent_reply_value and show_opponent_reply_arrow
         else None
     )
+    board_key = f"chessboard-{puzzle['id']}"
+    arrows_by_puzzle = st.session_state.setdefault("board-user-arrows", {})
+    if not isinstance(arrows_by_puzzle, dict):
+        raise ValueError("Lo stato delle frecce personalizzate non è valido.")
+    user_arrows = arrows_by_puzzle.get(str(puzzle["id"]), [])
     board_column, evaluation_column = st.columns(
         [3, 1],
         gap="medium",
@@ -319,12 +338,20 @@ def _show_puzzle(
     with board_column:
         result = render_chessboard(
             str(puzzle["fen"]),
-            key=f"chessboard-{puzzle['id']}",
+            key=board_key,
             move_arrow=played_move if show_played_move_arrow else None,
             opponent_move_arrow=opponent_move,
             opponent_reply_arrow=opponent_reply,
+            user_arrows=user_arrows,
+            user_arrows_enabled=user_arrows_enabled,
+            on_user_arrows_change=lambda: _save_user_arrows(str(puzzle["id"])),
             feedback=feedback,
         )
+        if user_arrows_enabled:
+            st.caption(
+                "Clic destro e trascinamento per disegnare una freccia viola; "
+                "ripeti sulla stessa freccia per rimuoverla."
+            )
     played_score_cp = int(puzzle["played_score_cp"])
     best_score_cp = int(puzzle["best_score_cp"])
     regret_cp = int(puzzle["regret_cp"])
@@ -476,6 +503,23 @@ def _show_study() -> None:
                     "show_opponent_reply_arrow",
                     str(show_opponent_reply_arrow).lower(),
                 )
+                user_arrows_enabled = (
+                    store.get_setting("enable_user_arrows", "true") == "true"
+                )
+                st.session_state.setdefault(
+                    "enable-user-arrows", user_arrows_enabled
+                )
+                user_arrows_enabled = st.checkbox(
+                    "Abilita frecce viola con il tasto destro",
+                    key="enable-user-arrows",
+                    help=(
+                        "Trascina con il tasto destro da una casella all'altra. "
+                        "Ripeti la freccia per rimuoverla."
+                    ),
+                )
+                store.set_setting(
+                    "enable_user_arrows", str(user_arrows_enabled).lower()
+                )
             puzzles = store.list_puzzles(str(username))
             selected_error_types = st.sidebar.multiselect(
                 "Filtra per tipo di errore",
@@ -529,6 +573,7 @@ def _show_study() -> None:
                         feedback,
                         show_opponent_move_arrow,
                         show_opponent_reply_arrow,
+                        user_arrows_enabled,
                     )
                 matching_puzzles = _visible_puzzles(
                     puzzles, show_solved=True, error_types=error_type_filter
@@ -565,6 +610,7 @@ def _show_study() -> None:
                     feedback,
                     show_opponent_move_arrow,
                     show_opponent_reply_arrow,
+                    user_arrows_enabled,
                 )
 
             with st.sidebar.expander("Dati account"):

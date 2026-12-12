@@ -22,6 +22,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Può mostrare sulla scacchiera una freccia rossa sulla mossa giocata nella partita originale; l'opzione è configurabile nelle preferenze e disattivata per default.
 - Può mostrare in arancione la mossa dell'avversario che precede la posizione dell'esercizio; l'opzione è configurabile nelle preferenze e disattivata per default.
 - Può mostrare in blu la risposta dell'avversario successiva alla mossa giocata nella partita; anche questa opzione è configurabile e disattivata per default.
+- Permette di disegnare frecce viola sulla scacchiera con clic destro e trascinamento; ripetere la stessa freccia la rimuove. L'opzione è attiva per default e configurabile nelle preferenze; le frecce restano associate alla posizione durante la sessione.
 - Per rendere disponibili le frecce arancione e blu negli esercizi già importati, rianalizzare le partite con **Forza import partite già a DB** attivo.
 - Per classificare gli esercizi già archiviati, rianalizzare le partite con **Forza import partite già a DB** attivo. Gli esercizi non ancora rianalizzati sono indicati come non classificati.
 - Usa pezzi SVG locali con licenza Apache 2.0, mantenendo attribuzione e licenza; non dipende da asset proprietari Chess.com.

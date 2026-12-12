@@ -62,6 +62,30 @@ def test_board_data_includes_opponents_next_move_arrow() -> None:
     assert data["opponent_move_arrow"] is None
 
 
+def test_board_data_includes_user_arrows_and_toggle_state() -> None:
+    data = build_board_data(
+        chess.STARTING_FEN,
+        user_arrows=[{"from": "e2", "to": "e4"}],
+        user_arrows_enabled=False,
+    )
+
+    assert data["user_arrows"] == [{"from": "e2", "to": "e4"}]
+    assert data["user_arrows_enabled"] is False
+
+
+@pytest.mark.parametrize(
+    "arrows",
+    [
+        [{"from": "z9", "to": "e4"}],
+        [{"from": "e2", "to": "e2"}],
+        [{"from": 12, "to": "e4"}],
+    ],
+)
+def test_board_data_rejects_invalid_user_arrows(arrows: list[dict[str, object]]) -> None:
+    with pytest.raises(ValueError, match="freccia personalizzata"):
+        build_board_data(chess.STARTING_FEN, user_arrows=arrows)
+
+
 def test_board_data_orients_played_move_arrow_with_black_at_the_bottom() -> None:
     board = chess.Board()
     board.push_san("e4")
