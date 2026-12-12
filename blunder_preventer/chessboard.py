@@ -164,6 +164,9 @@ _CSS = """
 _JS = """
 export default function(component) {
   const { parentElement, data, setStateValue } = component;
+  const previousSolutionIndex = parentElement.querySelector(
+    ".bp-solution-controls"
+  )?.dataset.positionIndex;
   parentElement.querySelector(".bp-solution-controls")?.remove();
   const mountedBoard = parentElement.querySelector(".bp-board");
   if (!mountedBoard) return;
@@ -188,10 +191,12 @@ export default function(component) {
     board.appendChild(cell);
   }
 
-  const arrows = data.solution_active ? [] : [
-    { move: data.move_arrow, color: "#e53935", marker: "played" },
-    { move: data.opponent_move_arrow, color: "#ff9800", marker: "opponent" },
-    { move: data.opponent_reply_arrow, color: "#2196f3", marker: "opponent-reply" },
+  const arrows = [
+    ...(!data.solution_active ? [
+      { move: data.move_arrow, color: "#e53935", marker: "played" },
+      { move: data.opponent_move_arrow, color: "#ff9800", marker: "opponent" },
+      { move: data.opponent_reply_arrow, color: "#2196f3", marker: "opponent-reply" },
+    ] : []),
     ...(data.user_arrows || []).map((move, index) => ({
       move,
       color: "#8e44ad",
@@ -403,7 +408,6 @@ export default function(component) {
   };
 
   board.addEventListener("pointerdown", (event) => {
-    if (data.solution_active) return;
     const source = squareAt(event.target);
     if (event.button === 2) {
       if (!data.user_arrows_enabled || !source) return;
@@ -412,6 +416,7 @@ export default function(component) {
       annotatedFrom = source.dataset.square;
       return;
     }
+    if (data.solution_active) return;
     if (!source || !moveTargets.has(source.dataset.square) || event.button !== 0) return;
     event.preventDefault();
     board.setPointerCapture(event.pointerId);
@@ -506,10 +511,17 @@ export default function(component) {
     next.textContent = "→";
     next.setAttribute("aria-label", "Mossa successiva");
     controls.append(previous, status, next);
+    controls.dataset.positionIndex = "1";
     board.after(controls);
 
-    let positionIndex = Math.min(1, data.solution_moves.length);
+    let positionIndex = previousSolutionIndex === undefined
+      ? Math.min(1, data.solution_moves.length)
+      : Math.max(
+        0,
+        Math.min(Number(previousSolutionIndex), data.solution_moves.length)
+      );
     const updatePosition = () => {
+      controls.dataset.positionIndex = String(positionIndex);
       const position = data.solution_positions[positionIndex];
       data.squares.forEach((square, index) => {
         const cell = board.children[index];
