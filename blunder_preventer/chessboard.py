@@ -137,10 +137,34 @@ _CSS = """
   font-size: 0.9rem;
   text-align: center;
 }
+.bp-solution-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin: 0.5rem auto;
+  color: var(--st-text-color);
+  font-size: 0.95rem;
+}
+.bp-solution-controls button {
+  min-width: 2.5rem;
+  min-height: 2.25rem;
+  border: 1px solid var(--st-border-color, #888);
+  border-radius: 0.35rem;
+  background: var(--st-background-color, #fff);
+  color: inherit;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+.bp-solution-controls button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 """
 _JS = """
 export default function(component) {
   const { parentElement, data, setStateValue } = component;
+  parentElement.querySelector(".bp-solution-controls")?.remove();
   const mountedBoard = parentElement.querySelector(".bp-board");
   if (!mountedBoard) return;
   const board = mountedBoard.cloneNode(false);
@@ -164,7 +188,7 @@ export default function(component) {
     board.appendChild(cell);
   }
 
-  const arrows = [
+  const arrows = data.solution_active ? [] : [
     { move: data.move_arrow, color: "#e53935", marker: "played" },
     { move: data.opponent_move_arrow, color: "#ff9800", marker: "opponent" },
     { move: data.opponent_reply_arrow, color: "#2196f3", marker: "opponent-reply" },
@@ -379,6 +403,7 @@ export default function(component) {
   };
 
   board.addEventListener("pointerdown", (event) => {
+    if (data.solution_active) return;
     const source = squareAt(event.target);
     if (event.button === 2) {
       if (!data.user_arrows_enabled || !source) return;
@@ -462,6 +487,69 @@ export default function(component) {
     annotatedFrom = null;
     clearDrag();
   });
+
+  if (
+    data.solution_active &&
+    data.solution_moves?.length &&
+    data.solution_positions?.length === data.solution_moves.length + 1
+  ) {
+    const controls = document.createElement("div");
+    controls.className = "bp-solution-controls";
+    const previous = document.createElement("button");
+    previous.type = "button";
+    previous.textContent = "←";
+    previous.setAttribute("aria-label", "Mossa precedente");
+    const status = document.createElement("span");
+    status.setAttribute("aria-live", "polite");
+    const next = document.createElement("button");
+    next.type = "button";
+    next.textContent = "→";
+    next.setAttribute("aria-label", "Mossa successiva");
+    controls.append(previous, status, next);
+    board.after(controls);
+
+    let positionIndex = Math.min(1, data.solution_moves.length);
+    const updatePosition = () => {
+      const position = data.solution_positions[positionIndex];
+      data.squares.forEach((square, index) => {
+        const cell = board.children[index];
+        const pieceCode = position[index];
+        let piece = cell.querySelector(".bp-piece");
+        if (!pieceCode) {
+          piece?.remove();
+          return;
+        }
+        if (!piece) {
+          piece = document.createElement("img");
+          piece.className = "bp-piece";
+          piece.alt = "";
+          piece.draggable = false;
+          cell.appendChild(piece);
+        }
+        piece.src = data.piece_images[pieceCode];
+      });
+      status.textContent = positionIndex
+        ? `Mossa ${positionIndex}/${data.solution_moves.length} · ${
+          data.solution_moves[positionIndex - 1]
+        }`
+        : "Posizione iniziale";
+      previous.disabled = positionIndex === 0;
+      next.disabled = positionIndex === data.solution_moves.length;
+    };
+    previous.addEventListener("click", () => {
+      if (positionIndex > 0) {
+        positionIndex -= 1;
+        updatePosition();
+      }
+    });
+    next.addEventListener("click", () => {
+      if (positionIndex < data.solution_moves.length) {
+        positionIndex += 1;
+        updatePosition();
+      }
+    });
+    updatePosition();
+  }
 }
 """
 
@@ -481,6 +569,8 @@ def build_board_data(
     opponent_reply_arrow: chess.Move | None = None,
     user_arrows: object = None,
     user_arrows_enabled: bool = True,
+    solution_moves: list[chess.Move] | None = None,
+    solution_active: bool = False,
     feedback: str | None = None,
 ) -> dict[str, object]:
     """Create a display and legal-move payload from a chess position."""
@@ -537,6 +627,31 @@ def build_board_data(
         }
         for move in board.legal_moves
     ]
+    serialized_solution_moves: list[str] = []
+    solution_positions: list[list[str | None]] = []
+    if solution_active:
+        if not solution_moves:
+            raise ValueError("Non ci sono mosse disponibili da mostrare.")
+        solution_board = board.copy()
+
+        def position_pieces(position: chess.Board) -> list[str | None]:
+            pieces: list[str | None] = []
+            for square in squares:
+                piece = position.piece_at(chess.parse_square(str(square["name"])))
+                pieces.append(
+                    f"{'w' if piece.color else 'b'}{piece.symbol().upper()}"
+                    if piece
+                    else None
+                )
+            return pieces
+
+        solution_positions.append(position_pieces(solution_board))
+        for move in solution_moves:
+            if move not in solution_board.legal_moves:
+                raise ValueError("La linea della soluzione contiene una mossa non legale.")
+            serialized_solution_moves.append(solution_board.san(move))
+            solution_board.push(move)
+            solution_positions.append(position_pieces(solution_board))
     return {
         "squares": squares,
         "legal_moves": legal_moves,
@@ -566,6 +681,9 @@ def build_board_data(
         ),
         "user_arrows": serialized_user_arrows,
         "user_arrows_enabled": user_arrows_enabled,
+        "solution_active": solution_active,
+        "solution_moves": serialized_solution_moves,
+        "solution_positions": solution_positions,
         "feedback": feedback,
         "piece_images": _PIECE_IMAGES,
         "turn": "white" if board.turn else "black",
@@ -604,6 +722,8 @@ def render_chessboard(
     user_arrows: object = None,
     user_arrows_enabled: bool = True,
     on_user_arrows_change: Callable[[], None] | None = None,
+    solution_moves: list[chess.Move] | None = None,
+    solution_active: bool = False,
     feedback: str | None = None,
 ):
     """Mount the interactive board and return its latest move event."""
@@ -615,6 +735,8 @@ def render_chessboard(
             opponent_reply_arrow=opponent_reply_arrow,
             user_arrows=user_arrows,
             user_arrows_enabled=user_arrows_enabled,
+            solution_moves=solution_moves,
+            solution_active=solution_active,
             feedback=feedback,
         ),
         default={"move": None, "user_arrows": []},
@@ -622,5 +744,5 @@ def render_chessboard(
         on_move_change=lambda: None,
         on_user_arrows_change=on_user_arrows_change or (lambda: None),
         width="stretch",
-        height=570,
+        height=630 if solution_active else 570,
     )

@@ -86,6 +86,41 @@ def test_board_data_rejects_invalid_user_arrows(arrows: list[dict[str, object]])
         build_board_data(chess.STARTING_FEN, user_arrows=arrows)
 
 
+def test_board_data_prepares_four_solution_positions() -> None:
+    moves = [
+        chess.Move.from_uci(move)
+        for move in ("e2e4", "e7e5", "g1f3", "b8c6")
+    ]
+
+    data = build_board_data(
+        chess.STARTING_FEN,
+        solution_moves=moves,
+        solution_active=True,
+    )
+
+    square_indexes = {
+        str(square["name"]): index for index, square in enumerate(data["squares"])
+    }
+    positions = data["solution_positions"]
+    assert data["solution_moves"] == ["e4", "e5", "Nf3", "Nc6"]
+    assert len(positions) == 5
+    assert positions[0][square_indexes["e2"]] == "wP"
+    assert positions[1][square_indexes["e2"]] is None
+    assert positions[1][square_indexes["e4"]] == "wP"
+    assert positions[2][square_indexes["e7"]] is None
+    assert positions[2][square_indexes["e5"]] == "bP"
+    assert positions[4][square_indexes["c6"]] == "bN"
+
+
+def test_board_data_rejects_illegal_solution_line() -> None:
+    with pytest.raises(ValueError, match="mossa non legale"):
+        build_board_data(
+            chess.STARTING_FEN,
+            solution_moves=[chess.Move.from_uci("e2e5")],
+            solution_active=True,
+        )
+
+
 def test_board_data_orients_played_move_arrow_with_black_at_the_bottom() -> None:
     board = chess.Board()
     board.push_san("e4")

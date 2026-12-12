@@ -90,12 +90,15 @@ CREATE TABLE IF NOT EXISTS account_puzzles (
     played_score_cp INTEGER NOT NULL,
     regret_cp INTEGER NOT NULL,
     review_status TEXT NOT NULL DEFAULT 'new',
+    solution_revealed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (account_id, id),
     FOREIGN KEY (account_id) REFERENCES account_users(account_id) ON DELETE CASCADE,
     FOREIGN KEY (account_id, game_url)
         REFERENCES account_games(account_id, url) ON DELETE CASCADE
 );
 ALTER TABLE account_puzzles ADD COLUMN IF NOT EXISTS error_type TEXT;
+ALTER TABLE account_puzzles ADD COLUMN IF NOT EXISTS
+    solution_revealed INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS account_attempts (
     id BIGSERIAL PRIMARY KEY,

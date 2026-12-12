@@ -87,6 +87,16 @@ def test_storage_adds_opponent_move_column_to_existing_database(tmp_path) -> Non
     assert "error_type" in {row["name"] for row in columns}
 
 
+def test_storage_migrates_solution_revealed_column(tmp_path) -> None:
+    database_path = tmp_path / "study.sqlite3"
+    with Store(database_path, "account-a") as store:
+        store._execute("ALTER TABLE account_puzzles DROP COLUMN solution_revealed")
+
+    with Store(database_path, "account-a") as store:
+        columns = store._execute("PRAGMA table_info(account_puzzles)").fetchall()
+        assert "solution_revealed" in {row["name"] for row in columns}
+
+
 def test_review_status_transitions_and_is_preserved_when_analysis_is_refreshed(
     tmp_path,
 ) -> None:
@@ -107,6 +117,28 @@ def test_review_status_transitions_and_is_preserved_when_analysis_is_refreshed(
         assert store.save_attempt(puzzle.id, "d2d4", False) == "review_2"
         assert store.save_attempt(puzzle.id, "e2e4", True) == "review_1"
         assert store.save_attempt(puzzle.id, "e2e4", True) == "resolved"
+
+
+def test_revealing_solution_is_persisted_without_resolving_puzzle(tmp_path) -> None:
+    game, puzzle = _records()
+    with Store(tmp_path / "study.sqlite3", "account-a") as store:
+        store.save_game_analysis(game, "Alice", "stockfish", 12, 200, [puzzle])
+        store.mark_solution_revealed(puzzle.id)
+
+        revealed = store.list_puzzles("Alice")[0]
+        assert revealed["solution_revealed"] == 1
+        assert revealed["review_status"] == "new"
+
+        store.save_game_analysis(game, "Alice", "stockfish", 14, 200, [puzzle])
+        refreshed = store.list_puzzles("Alice")[0]
+        assert refreshed["solution_revealed"] == 1
+        assert refreshed["review_status"] == "new"
+
+
+def test_revealing_missing_solution_raises_a_value_error(tmp_path) -> None:
+    with Store(tmp_path / "study.sqlite3", "account-a") as store:
+        with pytest.raises(ValueError, match="Esercizio non trovato"):
+            store.mark_solution_revealed("missing")
 
 
 def test_new_puzzle_can_be_resolved_on_first_correct_attempt(tmp_path) -> None:

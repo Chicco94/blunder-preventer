@@ -279,6 +279,7 @@ class Store:
                 played_score_cp INTEGER NOT NULL,
                 regret_cp INTEGER NOT NULL,
                 review_status TEXT NOT NULL DEFAULT 'new',
+                solution_revealed INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (account_id, id),
                 FOREIGN KEY (account_id) REFERENCES account_users(account_id) ON DELETE CASCADE,
                 FOREIGN KEY (account_id, game_url)
@@ -369,6 +370,12 @@ class Store:
         if "error_type" not in account_puzzle_columns:
             with self._transaction():
                 self._execute("ALTER TABLE account_puzzles ADD COLUMN error_type TEXT")
+        if "solution_revealed" not in account_puzzle_columns:
+            with self._transaction():
+                self._execute(
+                    "ALTER TABLE account_puzzles ADD COLUMN "
+                    "solution_revealed INTEGER NOT NULL DEFAULT 0"
+                )
         with self._transaction():
             self._execute(
                 "CREATE INDEX IF NOT EXISTS puzzles_review_status_idx "
@@ -573,6 +580,21 @@ class Store:
             (self.account_id, username.casefold()),
         ).fetchall()
         return [dict(row) for row in rows]
+
+    def mark_solution_revealed(self, puzzle_id: str) -> None:
+        """Record that the account has revealed a puzzle's stored solution."""
+        with self._transaction():
+            row = self._execute(
+                "SELECT 1 FROM account_puzzles WHERE account_id = ? AND id = ?",
+                (self.account_id, puzzle_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Esercizio non trovato: {puzzle_id}")
+            self._execute(
+                "UPDATE account_puzzles SET solution_revealed = 1 "
+                "WHERE account_id = ? AND id = ?",
+                (self.account_id, puzzle_id),
+            )
 
     def save_attempt(self, puzzle_id: str, move_uci: str, is_correct: bool) -> str:
         """Record an answer and return the updated spaced-review status."""

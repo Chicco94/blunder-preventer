@@ -224,8 +224,13 @@ def _puzzle_label(puzzle: dict[str, object]) -> str:
         "review_1": "⚠️",
         "resolved": "✅",
     }.get(review_status, Store.REVIEW_LABELS[review_status])
+    solution_status = (
+        " · 👁️ Soluzione mostrata"
+        if puzzle.get("solution_revealed") == 1
+        else ""
+    )
     opponent = puzzle["black"] if str(puzzle["side_to_move"]) == "white" else puzzle["white"]
-    return f"{status} · vs {opponent} · mossa {puzzle['move_number']}"
+    return f"{status}{solution_status} · vs {opponent} · mossa {puzzle['move_number']}"
 
 
 def _feedback_for_status(status: str) -> str | None:
@@ -288,6 +293,30 @@ def _next_pending_puzzle_id(
     return current_id if next_status != "resolved" else None
 
 
+def _puzzle_solution_moves(puzzle: dict[str, object]) -> list[chess.Move]:
+    try:
+        solution = json.loads(str(puzzle["solution"]))
+    except json.JSONDecodeError as exc:
+        raise ValueError("La linea della soluzione salvata non è valida.") from exc
+    if not isinstance(solution, list):
+        raise ValueError("La linea della soluzione salvata non è valida.")
+
+    board = chess.Board(str(puzzle["fen"]))
+    moves: list[chess.Move] = []
+    for san in solution[:4]:
+        if not isinstance(san, str):
+            raise ValueError("La linea della soluzione salvata non è valida.")
+        try:
+            move = board.parse_san(san)
+        except ValueError as exc:
+            raise ValueError("La linea della soluzione salvata non è legale.") from exc
+        moves.append(move)
+        board.push(move)
+    if not moves or moves[0].uci() != str(puzzle["best_move"]):
+        raise ValueError("La linea della soluzione non inizia con la mossa migliore.")
+    return moves
+
+
 def _save_user_arrows(puzzle_id: str) -> None:
     component_state = st.session_state.get(f"chessboard-{puzzle_id}", {})
     if not isinstance(component_state, dict):
@@ -311,6 +340,33 @@ def _show_puzzle(
     show_opponent_reply_arrow: bool = False,
     user_arrows_enabled: bool = True,
 ) -> None:
+    puzzle_id = str(puzzle["id"])
+    show_column, next_column = st.columns(2)
+    with show_column:
+        if st.button("Mostra soluzione", key=f"show-solution-{puzzle_id}"):
+            try:
+                _puzzle_solution_moves(puzzle)
+                store.mark_solution_revealed(puzzle_id)
+                st.session_state["show-solution-puzzle"] = puzzle_id
+                st.rerun()
+            except ValueError as exc:
+                st.error(str(exc))
+    next_puzzle_id = _next_pending_puzzle_id(
+        puzzles, puzzle_id, str(puzzle["review_status"])
+    )
+    with next_column:
+        if st.button(
+            "Prossimo esercizio",
+            key=f"next-puzzle-{puzzle_id}",
+            disabled=next_puzzle_id in {None, puzzle_id},
+        ):
+            if next_puzzle_id:
+                st.session_state["next-puzzle-id"] = next_puzzle_id
+                st.session_state.pop("show-solution-puzzle", None)
+                st.rerun()
+
+    solution_active = st.session_state.get("show-solution-puzzle") == puzzle_id
+    solution_moves = _puzzle_solution_moves(puzzle) if solution_active else None
     board = chess.Board(str(puzzle["fen"]))
     played_move = chess.Move.from_uci(str(puzzle["played_move"]))
     opponent_move_value = puzzle.get("opponent_move")
@@ -345,6 +401,8 @@ def _show_puzzle(
             user_arrows=user_arrows,
             user_arrows_enabled=user_arrows_enabled,
             on_user_arrows_change=lambda: _save_user_arrows(str(puzzle["id"])),
+            solution_moves=solution_moves,
+            solution_active=solution_active,
             feedback=feedback,
         )
         if user_arrows_enabled:
@@ -410,7 +468,7 @@ def _show_puzzle(
     move_data = result.get("move")
     nonce = move_data.get("nonce") if isinstance(move_data, dict) else None
     processed_key = f"processed-move-{puzzle['id']}"
-    if nonce and nonce != st.session_state.get(processed_key):
+    if not solution_active and nonce and nonce != st.session_state.get(processed_key):
         st.session_state[processed_key] = nonce
         try:
             move = resolve_drag_move(str(puzzle["fen"]), move_data)

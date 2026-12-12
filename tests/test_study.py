@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import chess
+
 from app import (
     _feedback_for_status,
     _games_to_import,
     _next_pending_puzzle_id,
     _open_store,
     _puzzle_label,
+    _puzzle_solution_moves,
     _visible_puzzles,
 )
 from blunder_preventer.models import GameRecord
@@ -19,6 +22,35 @@ def test_review_statuses_use_icons_in_sidebar_labels() -> None:
     assert _puzzle_label({**base, "review_status": "review_2"}) == "❌ · vs Bob · mossa 12"
     assert _puzzle_label({**base, "review_status": "review_1"}) == "⚠️ · vs Bob · mossa 12"
     assert _puzzle_label({**base, "review_status": "resolved"}) == "✅ · vs Bob · mossa 12"
+
+
+def test_solution_reveal_is_visible_without_changing_review_status() -> None:
+    puzzle = {
+        "side_to_move": "white",
+        "black": "Bob",
+        "move_number": 12,
+        "review_status": "new",
+        "solution_revealed": 1,
+    }
+
+    assert _puzzle_label(puzzle) == (
+        "Da risolvere · 👁️ Soluzione mostrata · vs Bob · mossa 12"
+    )
+
+
+def test_puzzle_solution_is_capped_at_correct_move_plus_three_plies() -> None:
+    puzzle = {
+        "fen": chess.STARTING_FEN,
+        "solution": '["e4", "e5", "Nf3", "Nc6", "Bb5"]',
+        "best_move": "e2e4",
+    }
+
+    assert [move.uci() for move in _puzzle_solution_moves(puzzle)] == [
+        "e2e4",
+        "e7e5",
+        "g1f3",
+        "b8c6",
+    ]
 
 
 def test_feedback_icon_tracks_review_status() -> None:
