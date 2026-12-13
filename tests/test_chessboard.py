@@ -110,6 +110,22 @@ def test_board_data_prepares_four_solution_positions() -> None:
     assert positions[2][square_indexes["e7"]] is None
     assert positions[2][square_indexes["e5"]] == "bP"
     assert positions[4][square_indexes["c6"]] == "bN"
+    assert len(data["motif_positions"]) == 5
+
+
+def test_board_data_analyzes_motifs_for_each_solution_position() -> None:
+    data = build_board_data(
+        "4k3/4r3/8/8/8/8/8/K3R3 w - - 0 1",
+        board_id="puzzle-1",
+        solution_moves=[chess.Move.from_uci("a1a2")],
+        solution_active=True,
+    )
+
+    assert data["board_id"] == "puzzle-1"
+    motif_positions = data["motif_positions"]
+    assert len(motif_positions) == 2
+    assert any(mark["kind"] == "pin" for mark in motif_positions[0]["marks"])
+    assert any(mark["kind"] == "pin" for mark in motif_positions[1]["marks"])
 
 
 def test_board_data_rejects_illegal_solution_line() -> None:

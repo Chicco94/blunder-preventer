@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable
 from pathlib import Path
 
 import chess
 import streamlit.components.v2 as components
+
+from .motifs import analyze_position_motifs
 
 _PIECE_ASSET_DIR = Path(__file__).parent / "assets" / "chessnut"
 _PIECE_IMAGES = {
@@ -62,6 +63,30 @@ _CSS = """
   border: 5px solid #20202066;
   background: transparent;
 }
+.bp-motif-badges {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  max-width: 90%;
+  pointer-events: auto;
+}
+.bp-motif-badge {
+  display: grid;
+  width: clamp(0.9rem, 3vw, 1.35rem);
+  height: clamp(0.9rem, 3vw, 1.35rem);
+  place-items: center;
+  border: 1px solid #735500;
+  border-radius: 50%;
+  background: #ffe16b;
+  color: #382900;
+  font-size: clamp(0.55rem, 1.8vw, 0.9rem);
+  line-height: 1;
+}
 .bp-piece {
   z-index: 1;
   width: 90%;
@@ -79,6 +104,33 @@ _CSS = """
   width: calc(100% - 4px);
   height: calc(100% - 4px);
   pointer-events: none;
+}
+.bp-board.bp-motifs-hidden .bp-motif-badge,
+.bp-board.bp-motifs-hidden .bp-motif-arrow-layer {
+  display: none;
+}
+.bp-motif-panel {
+  width: min(100%, 520px);
+  margin: 0.35rem auto 0;
+  color: var(--st-text-color);
+  font-size: 0.85rem;
+}
+.bp-motif-panel button {
+  border: 0;
+  padding: 0.2rem 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.bp-motif-list {
+  margin: 0.2rem 0 0;
+  padding-left: 1.2rem;
+}
+.bp-motif-empty {
+  margin: 0.25rem 0 0;
+  opacity: 0.8;
 }
 .bp-feedback {
   position: absolute;
@@ -168,6 +220,7 @@ export default function(component) {
     ".bp-solution-controls"
   )?.dataset.positionIndex;
   parentElement.querySelector(".bp-solution-controls")?.remove();
+  parentElement.querySelector(".bp-motif-panel")?.remove();
   const mountedBoard = parentElement.querySelector(".bp-board");
   if (!mountedBoard) return;
   const board = mountedBoard.cloneNode(false);
@@ -191,32 +244,21 @@ export default function(component) {
     board.appendChild(cell);
   }
 
-  const arrows = [
-    ...(!data.solution_active ? [
-      { move: data.move_arrow, color: "#e53935", marker: "played" },
-      { move: data.opponent_move_arrow, color: "#ff9800", marker: "opponent" },
-      { move: data.opponent_reply_arrow, color: "#2196f3", marker: "opponent-reply" },
-    ] : []),
-    ...(data.user_arrows || []).map((move, index) => ({
-      move,
-      color: "#8e44ad",
-      marker: `user-${index}`,
-    })),
-  ];
-  for (const arrow of arrows) {
-    if (!arrow.move) continue;
+  const drawArrowLayer = (layer, arrows) => {
+    board.querySelectorAll(`.${layer}`).forEach((arrow) => arrow.remove());
     const squareOrder = new Map(data.squares.map((square, index) => [square.name, index]));
-    const from = squareOrder.get(arrow.move.from);
-    const to = squareOrder.get(arrow.move.to);
-    if (from !== undefined && to !== undefined) {
+    arrows.forEach((arrow, index) => {
+      const from = squareOrder.get(arrow.from);
+      const to = squareOrder.get(arrow.to);
+      if (from === undefined || to === undefined) return;
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.classList.add("bp-move-arrow");
+      svg.classList.add("bp-move-arrow", layer);
       svg.setAttribute("viewBox", "0 0 8 8");
       svg.setAttribute("preserveAspectRatio", "none");
       svg.setAttribute("aria-hidden", "true");
       const defs = document.createElementNS(svg.namespaceURI, "defs");
       const marker = document.createElementNS(svg.namespaceURI, "marker");
-      const markerId = `bp-move-arrowhead-${arrow.marker}`;
+      const markerId = `bp-move-arrowhead-${layer}-${index}`;
       marker.setAttribute("id", markerId);
       marker.setAttribute("viewBox", "0 0 10 10");
       marker.setAttribute("refX", "8");
@@ -239,11 +281,38 @@ export default function(component) {
       line.setAttribute("stroke-width", "0.12");
       line.setAttribute("stroke-linecap", "round");
       line.setAttribute("opacity", "0.82");
+      if (arrow.kind === "defender" || arrow.kind === "overload") {
+        line.setAttribute("stroke-dasharray", "0.2 0.12");
+      }
       line.setAttribute("marker-end", `url(#${markerId})`);
       svg.appendChild(line);
       board.appendChild(svg);
-    }
-  }
+    });
+  };
+  const historicalArrows = [
+    ...(!data.solution_active ? [
+      { move: data.move_arrow, color: "#e53935", marker: "played" },
+      { move: data.opponent_move_arrow, color: "#ff9800", marker: "opponent" },
+      { move: data.opponent_reply_arrow, color: "#2196f3", marker: "opponent-reply" },
+    ] : []),
+  ];
+  drawArrowLayer(
+    "bp-static-arrow-layer",
+    historicalArrows
+      .filter((arrow) => arrow.move)
+      .map((arrow) => ({ ...arrow.move, color: arrow.color }))
+  );
+  const arrowStateKey = `__blunderPreventerUserArrows_${data.board_id}`;
+  const userArrowsByBoard = window[arrowStateKey] || (window[arrowStateKey] = {});
+  const userArrows = userArrowsByBoard[data.board_id] || [...(data.user_arrows || [])];
+  const drawUserArrows = () => {
+    userArrowsByBoard[data.board_id] = userArrows;
+    drawArrowLayer(
+      "bp-user-arrow-layer",
+      userArrows.map((move) => ({ ...move, color: "#8e44ad" }))
+    );
+  };
+  drawUserArrows();
 
   const feedbackStyles = {
     success: {
@@ -409,6 +478,86 @@ export default function(component) {
     ghost = null;
     draggedFrom = null;
   };
+  const motifIcons = {
+    pin: "📌",
+    "mate-threat": "♚",
+    hanging: "⚠",
+    fork: "⚔",
+    "attacker-advantage": "⚖",
+    overloaded: "↔",
+  };
+  let annotationsVisible = true;
+  const motifPanel = document.createElement("section");
+  motifPanel.className = "bp-motif-panel";
+  const toggleMotifs = document.createElement("button");
+  toggleMotifs.type = "button";
+  toggleMotifs.textContent = "Nascondi annotazioni";
+  toggleMotifs.setAttribute("aria-expanded", "true");
+  const motifContent = document.createElement("div");
+  const arrowLegend = document.createElement("p");
+  arrowLegend.textContent = (
+    "Frecce gialle piene: attaccanti; tratteggiate: difensori o pezzi sovraccarichi."
+  );
+  const motifList = document.createElement("ul");
+  motifList.className = "bp-motif-list";
+  motifContent.append(arrowLegend, motifList);
+  motifPanel.append(toggleMotifs, motifContent);
+  board.after(motifPanel);
+
+  const renderMotifs = (positionIndex) => {
+    const position = data.motif_positions?.[positionIndex] || {
+      marks: [],
+      arrows: [],
+      summary: [],
+    };
+    board.querySelectorAll(".bp-motif-badges").forEach((badges) => badges.remove());
+    for (const mark of position.marks) {
+      const cell = board.querySelector(`[data-square="${mark.square}"]`);
+      if (!cell) continue;
+      let badges = cell.querySelector(".bp-motif-badges");
+      if (!badges) {
+        badges = document.createElement("span");
+        badges.className = "bp-motif-badges";
+        cell.appendChild(badges);
+      }
+      const badge = document.createElement("span");
+      badge.className = "bp-motif-badge";
+      badge.textContent = motifIcons[mark.kind] || "•";
+      badge.title = mark.label;
+      badge.setAttribute("aria-label", mark.label);
+      badges.appendChild(badge);
+    }
+
+    motifList.replaceChildren();
+    if (position.summary.length) {
+      for (const label of position.summary) {
+        const item = document.createElement("li");
+        item.textContent = label;
+        motifList.appendChild(item);
+      }
+    } else {
+      const empty = document.createElement("li");
+      empty.className = "bp-motif-empty";
+      empty.textContent = "Nessun motivo rilevato in questa posizione.";
+      motifList.appendChild(empty);
+    }
+    drawArrowLayer(
+      "bp-motif-arrow-layer",
+      position.arrows.map((arrow) => ({ ...arrow, color: "#f2c230" }))
+    );
+    board.classList.toggle("bp-motifs-hidden", !annotationsVisible);
+    motifContent.hidden = !annotationsVisible;
+  };
+  toggleMotifs.addEventListener("click", () => {
+    annotationsVisible = !annotationsVisible;
+    toggleMotifs.textContent = annotationsVisible
+      ? "Nascondi annotazioni"
+      : "Mostra annotazioni";
+    toggleMotifs.setAttribute("aria-expanded", String(annotationsVisible));
+    board.classList.toggle("bp-motifs-hidden", !annotationsVisible);
+    motifContent.hidden = !annotationsVisible;
+  });
+  renderMotifs(data.solution_active ? 1 : 0);
 
   board.addEventListener("pointerdown", (event) => {
     const source = squareAt(event.target);
@@ -452,7 +601,7 @@ export default function(component) {
       const from = annotatedFrom;
       annotatedFrom = null;
       if (to && to !== from) {
-        const arrows = [...(data.user_arrows || [])];
+        const arrows = [...userArrows];
         const existingIndex = arrows.findIndex(
           (arrow) => arrow.from === from && arrow.to === to
         );
@@ -461,7 +610,8 @@ export default function(component) {
         } else {
           arrows.push({ from, to });
         }
-        setStateValue("user_arrows", arrows);
+        userArrows.splice(0, userArrows.length, ...arrows);
+        drawUserArrows();
       }
       return;
     }
@@ -543,6 +693,7 @@ export default function(component) {
         }
         piece.src = data.piece_images[pieceCode];
       });
+      renderMotifs(positionIndex);
       status.textContent = positionIndex
         ? `Mossa ${positionIndex}/${data.solution_moves.length} · ${
           data.solution_moves[positionIndex - 1]
@@ -579,6 +730,7 @@ _CHESSBOARD = components.component(
 def build_board_data(
     fen: str,
     *,
+    board_id: str = "board",
     move_arrow: chess.Move | None = None,
     opponent_move_arrow: chess.Move | None = None,
     opponent_reply_arrow: chess.Move | None = None,
@@ -644,30 +796,33 @@ def build_board_data(
     ]
     serialized_solution_moves: list[str] = []
     solution_positions: list[list[str | None]] = []
-    if solution_active:
-        if not solution_moves:
-            raise ValueError("Non ci sono mosse disponibili da mostrare.")
-        solution_board = board.copy()
+    motif_positions: list[dict[str, list[dict[str, str]] | list[str]]] = []
 
-        def position_pieces(position: chess.Board) -> list[str | None]:
-            pieces: list[str | None] = []
-            for square in squares:
-                piece = position.piece_at(chess.parse_square(str(square["name"])))
-                pieces.append(
-                    f"{'w' if piece.color else 'b'}{piece.symbol().upper()}"
-                    if piece
-                    else None
-                )
-            return pieces
+    def position_pieces(position: chess.Board) -> list[str | None]:
+        pieces: list[str | None] = []
+        for square in squares:
+            piece = position.piece_at(chess.parse_square(str(square["name"])))
+            pieces.append(
+                f"{'w' if piece.color else 'b'}{piece.symbol().upper()}"
+                if piece
+                else None
+            )
+        return pieces
 
+    solution_board = board.copy()
+    solution_positions.append(position_pieces(solution_board))
+    motif_positions.append(analyze_position_motifs(solution_board))
+    if solution_active and not solution_moves:
+        raise ValueError("Non ci sono mosse disponibili da mostrare.")
+    for move in solution_moves or []:
+        if move not in solution_board.legal_moves:
+            raise ValueError("La linea della soluzione contiene una mossa non legale.")
+        serialized_solution_moves.append(solution_board.san(move))
+        solution_board.push(move)
         solution_positions.append(position_pieces(solution_board))
-        for move in solution_moves:
-            if move not in solution_board.legal_moves:
-                raise ValueError("La linea della soluzione contiene una mossa non legale.")
-            serialized_solution_moves.append(solution_board.san(move))
-            solution_board.push(move)
-            solution_positions.append(position_pieces(solution_board))
+        motif_positions.append(analyze_position_motifs(solution_board))
     return {
+        "board_id": board_id,
         "squares": squares,
         "legal_moves": legal_moves,
         "move_arrow": (
@@ -699,6 +854,7 @@ def build_board_data(
         "solution_active": solution_active,
         "solution_moves": serialized_solution_moves,
         "solution_positions": solution_positions,
+        "motif_positions": motif_positions,
         "feedback": feedback,
         "piece_images": _PIECE_IMAGES,
         "turn": "white" if board.turn else "black",
@@ -736,7 +892,6 @@ def render_chessboard(
     opponent_reply_arrow: chess.Move | None = None,
     user_arrows: object = None,
     user_arrows_enabled: bool = True,
-    on_user_arrows_change: Callable[[], None] | None = None,
     solution_moves: list[chess.Move] | None = None,
     solution_active: bool = False,
     feedback: str | None = None,
@@ -745,6 +900,7 @@ def render_chessboard(
     return _CHESSBOARD(
         data=build_board_data(
             fen,
+            board_id=key,
             move_arrow=move_arrow,
             opponent_move_arrow=opponent_move_arrow,
             opponent_reply_arrow=opponent_reply_arrow,
@@ -754,10 +910,9 @@ def render_chessboard(
             solution_active=solution_active,
             feedback=feedback,
         ),
-        default={"move": None, "user_arrows": []},
+        default={"move": None},
         key=key,
         on_move_change=lambda: None,
-        on_user_arrows_change=on_user_arrows_change or (lambda: None),
         width="stretch",
-        height=630 if solution_active else 570,
+        height=690 if solution_active else 630,
     )

@@ -23,6 +23,9 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Può mostrare in arancione la mossa dell'avversario che precede la posizione dell'esercizio; l'opzione è configurabile nelle preferenze e disattivata per default.
 - Può mostrare in blu la risposta dell'avversario successiva alla mossa giocata nella partita; anche questa opzione è configurabile e disattivata per default.
 - Permette di disegnare frecce viola sulla scacchiera con clic destro e trascinamento; ripetere la stessa freccia la rimuove. L'opzione è attiva per default e configurabile nelle preferenze; le frecce restano associate alla posizione durante la sessione.
+- Evidenzia sulla scacchiera e in un riepilogo i pezzi inchiodati, i pezzi sospesi, le minacce di matto e di forchetta, gli squilibri tra attaccanti e difensori e i pezzi sovraccarichi. Le frecce gialle piene indicano gli attaccanti; quelle tratteggiate i difensori e i pezzi sovraccarichi. **Mostra/Nascondi annotazioni** aggiorna la vista senza ricaricare Streamlit.
+- Le annotazioni sono euristiche: rilevano inchiodature al re, matto in una mossa, forchette candidate su re/donna/torre, pezzi non pedone attaccati e senza difensori, squilibri numerici di attaccanti/difensori e difensori unici di almeno due pezzi attaccati. Si aggiornano dalla posizione iniziale alle posizioni della linea Stockfish mostrata; non sostituiscono un'analisi completa del motore.
+- Disegnare e rimuovere le frecce viola aggiorna solo la scacchiera nel browser e non provoca un rerun di Streamlit. Le frecce restano in memoria per esercizio nella scheda aperta e si azzerano ricaricando la pagina.
 - Permette di mostrare la soluzione Stockfish salvata con l'esercizio e di scorrere sulla scacchiera la mossa migliore e fino a tre mosse successive usando i pulsanti freccia, senza ricaricare la pagina. **Torna all'esercizio** ripristina la posizione iniziale per poter provare una mossa anche dopo aver rivelato la soluzione. La consultazione viene registrata come "soluzione mostrata" senza segnare l'esercizio come risolto; **Prossimo esercizio** passa al successivo ancora da risolvere.
 - Per rendere disponibili le frecce arancione e blu negli esercizi già importati, rianalizzare le partite con **Forza import partite già a DB** attivo.
 - Per classificare gli esercizi già archiviati, rianalizzare le partite con **Forza import partite già a DB** attivo. Gli esercizi non ancora rianalizzati sono indicati come non classificati.
@@ -30,6 +33,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Salva partite, problemi e tentativi in PostgreSQL nell'account personale. Il modulo storage mantiene SQLite per i test locali.
 - È configurata per uso personale monoutente, senza login; l'accesso deve essere limitato tramite le impostazioni private dell'hosting.
 - Consente di eliminare le partite importate per uno username Chess.com.
+- Mostra nella sidebar la versione dell'app, per confrontarla con quella attesa dopo un deploy.
 
 ## Requisiti
 

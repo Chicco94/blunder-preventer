@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "blunder-preventer"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Turn your Chess.com blunders into local chess puzzles."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,6 +21,9 @@ dev = ["pytest>=8.0", "ruff>=0.6"]
 [tool.setuptools]
 py-modules = ["app"]
 packages = ["blunder_preventer"]
+
+[tool.setuptools.dynamic]
+version = { attr = "blunder_preventer.__version__" }
 
 [tool.setuptools.package-data]
 blunder_preventer = [

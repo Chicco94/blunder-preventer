@@ -10,6 +10,7 @@ from pathlib import Path
 import chess
 import streamlit as st
 
+from blunder_preventer import __version__
 from blunder_preventer.analysis import (
     INACCURACY_THRESHOLD_CP,
     AnalysisError,
@@ -317,19 +318,6 @@ def _puzzle_solution_moves(puzzle: dict[str, object]) -> list[chess.Move]:
     return moves
 
 
-def _save_user_arrows(puzzle_id: str) -> None:
-    component_state = st.session_state.get(f"chessboard-{puzzle_id}", {})
-    if not isinstance(component_state, dict):
-        raise ValueError("Lo stato delle frecce personalizzate non è valido.")
-    arrows = component_state.get("user_arrows", [])
-    if not isinstance(arrows, list):
-        raise ValueError("Lo stato delle frecce personalizzate non è valido.")
-    arrows_by_puzzle = st.session_state.setdefault("board-user-arrows", {})
-    if not isinstance(arrows_by_puzzle, dict):
-        raise ValueError("Lo stato delle frecce personalizzate non è valido.")
-    arrows_by_puzzle[puzzle_id] = arrows
-
-
 def _show_puzzle(
     store: Store,
     puzzle: dict[str, object],
@@ -370,7 +358,7 @@ def _show_puzzle(
                 st.session_state.pop("show-solution-puzzle", None)
                 st.rerun()
 
-    solution_moves = _puzzle_solution_moves(puzzle) if solution_active else None
+    solution_moves = _puzzle_solution_moves(puzzle)
     board = chess.Board(str(puzzle["fen"]))
     played_move = chess.Move.from_uci(str(puzzle["played_move"]))
     opponent_move_value = puzzle.get("opponent_move")
@@ -386,10 +374,6 @@ def _show_puzzle(
         else None
     )
     board_key = f"chessboard-{puzzle['id']}"
-    arrows_by_puzzle = st.session_state.setdefault("board-user-arrows", {})
-    if not isinstance(arrows_by_puzzle, dict):
-        raise ValueError("Lo stato delle frecce personalizzate non è valido.")
-    user_arrows = arrows_by_puzzle.get(str(puzzle["id"]), [])
     board_column, evaluation_column = st.columns(
         [3, 1],
         gap="medium",
@@ -402,9 +386,7 @@ def _show_puzzle(
             move_arrow=played_move if show_played_move_arrow else None,
             opponent_move_arrow=opponent_move,
             opponent_reply_arrow=opponent_reply,
-            user_arrows=user_arrows,
             user_arrows_enabled=user_arrows_enabled,
-            on_user_arrows_change=lambda: _save_user_arrows(str(puzzle["id"])),
             solution_moves=solution_moves,
             solution_active=solution_active,
             feedback=feedback,
@@ -750,6 +732,7 @@ def main() -> None:
     current_page = st.navigation([studio, importer], position="hidden")
     st.sidebar.page_link(studio, label="Studio", icon="♟")
     st.sidebar.page_link(importer, label="Importa partite", icon="📥")
+    st.sidebar.caption(f"Versione {__version__}")
     st.sidebar.divider()
     current_page.run()
 
