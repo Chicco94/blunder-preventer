@@ -34,6 +34,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - È configurata per uso personale monoutente, senza login; l'accesso deve essere limitato tramite le impostazioni private dell'hosting.
 - Consente di eliminare le partite importate per uno username Chess.com.
 - Mostra nella sidebar la versione dell'app, per confrontarla con quella attesa dopo un deploy.
+- Include un workflow GitHub Actions che ogni notte alle 00:00 (Europe/Rome) controlla le ultime 10 partite e analizza solo quelle non ancora archiviate.
 
 ## Requisiti
 
@@ -79,6 +80,16 @@ $env:DATABASE_URL = "postgresql://<utente>:<password>@<host>:5432/<database>?ssl
 ```
 
 Se `DATABASE_URL` è configurata, l'app crea automaticamente le tabelle mancanti e verifica lo schema una sola volta per processo e database PostgreSQL, invece che a ogni rerun di Streamlit. Per creare manualmente lo schema, eseguire [schema.postgresql.sql](./schema.postgresql.sql) sul database scelto (che deve esistere già), ad esempio con `psql -d nome_database -f schema.postgresql.sql`. Le tabelle precedenti senza account vengono conservate come dati legacy; i nuovi dati sono scritti nell'account tecnico `single-user`. Eventuali dati già salvati in un account Google durante la versione precedente restano separati e non vengono trasferiti automaticamente. I dati SQLite locali non vengono importati automaticamente. Non salvare credenziali nel repository o in chat. Per i test locali il modulo storage usa SQLite se `DATABASE_URL` non è impostata; l'app Streamlit invece richiede PostgreSQL.
+
+### Importazione notturna
+
+Il workflow `.github/workflows/nightly-import.yml` usa GitHub Actions per avviare l'importazione a mezzanotte nel fuso `Europe/Rome`, adeguandosi all'ora legale. Per abilitarlo:
+
+1. In GitHub, aprire **Settings → Secrets and variables → Actions** e aggiungere il repository secret `DATABASE_URL` con la stessa stringa di connessione PostgreSQL configurata nell'app. Non inserirla nel repository o nei log.
+2. Eseguire almeno una volta **Importa e analizza** nell'app: il workflow usa lo username Chess.com salvato nel database.
+3. Verificare che **Actions** sia abilitato nel repository. È possibile avviarlo o provarlo manualmente da **Actions → Import recent Chess.com games → Run workflow**.
+
+Il job usa Stockfish e i parametri standard dell'importazione (10 partite, profondità 14, soglia 200 cp). Le partite già presenti sono saltate, senza forzare l'aggiornamento. Il workflow viene attivato alle 22:00 e alle 23:00 UTC per coprire i cambi dell'ora legale; solo l'esecuzione che cade nella mezzanotte italiana effettua l'importazione.
 
 Stockfish viene cercato in `PATH` e nelle directory standard Linux; in locale viene rilevato anche l'eseguibile nella cartella `stockfish`. Per un percorso personalizzato, imposta la variabile d'ambiente `STOCKFISH_PATH` (non è più necessario inserirlo nell'interfaccia). Streamlit Community Cloud installa il pacchetto di sistema con [packages.txt](./packages.txt); per altri hosting Linux installa Stockfish nel container o nel sistema. Non copiare l'eseguibile Windows locale nel repository: l'ambiente Streamlit Cloud usa Linux.
 

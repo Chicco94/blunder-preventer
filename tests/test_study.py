@@ -4,13 +4,13 @@ import chess
 
 from app import (
     _feedback_for_status,
-    _games_to_import,
     _next_pending_puzzle_id,
     _open_store,
     _puzzle_label,
     _puzzle_solution_moves,
     _visible_puzzles,
 )
+from blunder_preventer.importer import games_to_import as _games_to_import
 from blunder_preventer.models import GameRecord
 from blunder_preventer.storage import Store
 

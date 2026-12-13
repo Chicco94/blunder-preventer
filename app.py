@@ -14,14 +14,13 @@ from blunder_preventer import __version__
 from blunder_preventer.analysis import (
     INACCURACY_THRESHOLD_CP,
     AnalysisError,
-    analyze_games,
     classify_mistake,
     find_stockfish_executable,
 )
 from blunder_preventer.chessboard import render_chessboard, resolve_drag_move
-from blunder_preventer.chesscom import ChessComError, fetch_recent_games, validate_username
-from blunder_preventer.models import GameRecord, Puzzle
-from blunder_preventer.storage import Store, configured_database_url
+from blunder_preventer.chesscom import ChessComError, validate_username
+from blunder_preventer.importer import import_recent_games
+from blunder_preventer.storage import PERSONAL_ACCOUNT_ID, Store, configured_database_url
 
 APP_DIR = Path(os.environ.get("BLUNDER_PREVENTER_HOME", Path.home() / ".blunder-preventer"))
 DB_PATH = APP_DIR / "study.sqlite3"
@@ -32,11 +31,8 @@ ICON_DIR = (
     / "brilliance_v2"
     / "svg"
 )
-ACCOUNT_ID = "single-user"
-
-
 def _open_store() -> Store:
-    return Store(DB_PATH, ACCOUNT_ID, display_name="Proprietario")
+    return Store(DB_PATH, PERSONAL_ACCOUNT_ID, display_name="Proprietario")
 
 
 def _run_analysis(
@@ -49,83 +45,48 @@ def _run_analysis(
 ) -> None:
     status = st.status("Recupero delle partite Chess.com…", expanded=True)
     try:
-        games = fetch_recent_games(username, game_count)
-        status.write(f"Trovate {len(games)} partite pubbliche.")
-        if not games:
-            status.update(label="Nessuna partita pubblica trovata", state="complete")
-            return
         with _open_store() as store:
-            already_imported = [
-                game for game in games if store.has_game(username, game.url)
-            ]
-            games_to_import = _games_to_import(store, username, games, force_import)
-            if not games_to_import:
-                status.update(
-                    label=(
-                        f"Nessuna nuova partita: {len(already_imported)} già presenti "
-                        "nel database. Attiva «Forza import partite già a DB» per rianalizzarle."
-                    ),
-                    state="complete",
-                )
-                return
-
-            engine_file = Path(engine_path).expanduser().resolve()
-            if not engine_file.is_file():
-                raise AnalysisError(
-                    "L'eseguibile Stockfish rilevato non è più disponibile."
-                )
-            engine_signature = f"{engine_file}:{engine_file.stat().st_mtime_ns}"
-            pending_games = (
-                games_to_import
-                if force_import
-                else [
-                    game
-                    for game in games_to_import
-                    if store.needs_analysis(
-                        game, username, engine_signature, depth, threshold_cp
-                    )
-                ]
-            )
-            puzzles = analyze_games(
-                pending_games,
+            result = import_recent_games(
+                store,
                 username,
-                str(engine_file),
+                engine_path,
+                game_count,
                 depth,
                 threshold_cp,
-                progress=lambda done, total, message: status.write(message),
+                force_import,
+                progress=status.write,
             )
-            puzzles_by_game: dict[str, list[Puzzle]] = {}
-            for puzzle in puzzles:
-                puzzles_by_game.setdefault(puzzle.game_url, []).append(puzzle)
-            for game in pending_games:
-                store.save_game_analysis(
-                    game,
-                    username,
-                    engine_signature,
-                    depth,
-                    threshold_cp,
-                    puzzles_by_game.get(game.url, []),
-                )
-            puzzles_created = len(puzzles)
-            analysis_count = len(pending_games)
-            total_puzzles = len(store.list_puzzles(username))
-        if not analysis_count:
+        if not result.games_found:
+            status.update(label="Nessuna partita pubblica trovata", state="complete")
+            return
+        if not result.games_selected:
+            status.update(
+                label=(
+                    f"Nessuna nuova partita: {result.games_already_imported} già presenti "
+                    "nel database. Attiva «Forza import partite già a DB» per rianalizzarle."
+                ),
+                state="complete",
+            )
+            return
+        if not result.games_analyzed:
             label = (
-                f"Nessuna nuova analisi necessaria; {len(already_imported)} "
+                f"Nessuna nuova analisi necessaria; {result.games_already_imported} "
                 "partite già presenti e "
-                f"{total_puzzles} esercizi disponibili."
+                f"{result.total_puzzles} esercizi disponibili."
             )
         elif force_import:
             label = (
-                f"Completato: {analysis_count} partite analizzate "
-                f"({len(already_imported)} già presenti incluse), "
-                f"{puzzles_created} esercizi individuati; {total_puzzles} in archivio."
+                f"Completato: {result.games_analyzed} partite analizzate "
+                f"({result.games_already_imported} già presenti incluse), "
+                f"{result.puzzles_created} esercizi individuati; "
+                f"{result.total_puzzles} in archivio."
             )
         else:
             label = (
-                f"Completato: {analysis_count} nuove partite analizzate, "
-                f"{len(already_imported)} già presenti saltate, "
-                f"{puzzles_created} esercizi individuati; {total_puzzles} in archivio."
+                f"Completato: {result.games_analyzed} nuove partite analizzate, "
+                f"{result.games_already_imported} già presenti saltate, "
+                f"{result.puzzles_created} esercizi individuati; "
+                f"{result.total_puzzles} in archivio."
             )
         status.update(label=label, state="complete")
     except (ChessComError, ValueError, AnalysisError) as exc:
@@ -205,17 +166,6 @@ def _show_settings() -> str | None:
                 force_import,
             )
     return username
-
-
-def _games_to_import(
-    store: Store,
-    username: str,
-    games: list[GameRecord],
-    force_import: bool,
-) -> list[GameRecord]:
-    if force_import:
-        return games
-    return [game for game in games if not store.has_game(username, game.url)]
 
 
 def _puzzle_label(puzzle: dict[str, object]) -> str:

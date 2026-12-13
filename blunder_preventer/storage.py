@@ -22,6 +22,7 @@ class StorageError(OSError):
     """Raised when the configured database cannot be reached or initialized."""
 
 
+PERSONAL_ACCOUNT_ID = "single-user"
 _POSTGRES_INITIALIZATION_LOCK = Lock()
 _INITIALIZED_POSTGRES_DATABASES: set[str] = set()
 _REGISTERED_POSTGRES_ACCOUNTS: set[tuple[str, str]] = set()
@@ -471,20 +472,28 @@ class Store:
         depth: int,
         threshold_cp: int,
         puzzles: list[Puzzle],
-    ) -> None:
+        overwrite_existing: bool = True,
+    ) -> bool:
         username = username.casefold()
+        conflict_clause = (
+            """
+            ON CONFLICT(account_id, url) DO UPDATE SET
+                username = excluded.username, pgn = excluded.pgn,
+                end_time = excluded.end_time, analyzed_engine = excluded.analyzed_engine,
+                analyzed_depth = excluded.analyzed_depth,
+                analyzed_threshold = excluded.analyzed_threshold
+            """
+            if overwrite_existing
+            else "ON CONFLICT(account_id, url) DO NOTHING"
+        )
         with self._transaction():
-            self._execute(
-                """
+            cursor = self._execute(
+                f"""
                 INSERT INTO account_games (
                     account_id, url, username, pgn, end_time, analyzed_engine,
                     analyzed_depth, analyzed_threshold
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(account_id, url) DO UPDATE SET
-                    username = excluded.username, pgn = excluded.pgn,
-                    end_time = excluded.end_time, analyzed_engine = excluded.analyzed_engine,
-                    analyzed_depth = excluded.analyzed_depth,
-                    analyzed_threshold = excluded.analyzed_threshold
+                {conflict_clause}
                 """,
                 (
                     self.account_id,
@@ -497,6 +506,8 @@ class Store:
                     threshold_cp,
                 ),
             )
+            if not overwrite_existing and cursor.rowcount == 0:
+                return False
             puzzle_ids = [puzzle.id for puzzle in puzzles]
             if puzzle_ids:
                 placeholders = ",".join("?" for _ in puzzle_ids)
@@ -558,6 +569,7 @@ class Store:
                     for puzzle in puzzles
                 ],
             )
+        return True
 
     def list_puzzles(self, username: str) -> list[dict[str, object]]:
         rows = self._execute(

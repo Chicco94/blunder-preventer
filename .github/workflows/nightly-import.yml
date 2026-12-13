@@ -1,0 +1,48 @@
+name: Import recent Chess.com games
+
+on:
+  schedule:
+    - cron: "0 22 * * *"
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-chesscom-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check midnight in Europe/Rome
+        id: schedule
+        shell: bash
+        run: |
+          if [ "$(TZ=Europe/Rome date +'%H')" = "00" ]; then
+            echo "run_import=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_import=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Stockfish and application
+        if: github.event_name == 'workflow_dispatch' || steps.schedule.outputs.run_import == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes stockfish
+          python -m pip install .
+
+      - name: Import and analyze recent games
+        if: github.event_name == 'workflow_dispatch' || steps.schedule.outputs.run_import == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m blunder_preventer.nightly_import
