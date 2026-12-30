@@ -27,6 +27,8 @@ version = { attr = "blunder_preventer.__version__" }
 
 [tool.setuptools.package-data]
 blunder_preventer = [
+    "pyproject.toml",
+    "assets/play/*",
     "assets/chessnut/*.svg",
     "assets/chessnut/*.txt",
     "assets/brilliance_v2/svg/best.svg",
@@ -35,6 +37,9 @@ blunder_preventer = [
     "assets/brilliance_v2/svg/inaccuracy.svg",
     "assets/brilliance_v2/svg/missed_win.svg",
 ]
+
+[tool.setuptools.data-files]
+"share/licenses/blunder-preventer" = ["stockfish/Copying.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -11,7 +11,7 @@ import streamlit.components.v2 as components
 from .motifs import analyze_position_motifs
 
 _PIECE_ASSET_DIR = Path(__file__).parent / "assets" / "chessnut"
-_PIECE_IMAGES = {
+PIECE_IMAGES = {
     f"{color}{piece}": (
         "data:image/svg+xml;base64,"
         + base64.b64encode(
@@ -856,7 +856,7 @@ def build_board_data(
         "solution_positions": solution_positions,
         "motif_positions": motif_positions,
         "feedback": feedback,
-        "piece_images": _PIECE_IMAGES,
+        "piece_images": PIECE_IMAGES,
         "turn": "white" if board.turn else "black",
     }
 

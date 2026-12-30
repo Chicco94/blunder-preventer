@@ -1,0 +1,7 @@
+[project]
+name = "blunder-preventer"
+version = "0.3.0"
+
+[[tool.streamlit.component.components]]
+name = "play_chess"
+asset_dir = "assets/play"

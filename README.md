@@ -35,6 +35,9 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Consente di eliminare le partite importate per uno username Chess.com.
 - Mostra nella sidebar la versione dell'app, per confrontarla con quella attesa dopo un deploy.
 - Include un workflow GitHub Actions che ogni notte alle 00:00 (Europe/Rome) controlla le ultime 10 partite e analizza solo quelle non ancora archiviate.
+- Include una pagina per giocare contro Stockfish con livelli indicativi 1600, 1800 e 2000 ELO, scelta del colore, annullamento mosse, linea della partita e risposta automatica del motore.
+- La partita contro il motore e le annotazioni vengono gestite nel browser con Stockfish WASM: le mosse non provocano rerun Streamlit né inviano la posizione al server. L'eseguibile WASM locale (circa 1,8 MB) viene caricato alla prima partita. Evidenzia pezzi sospesi, inchiodature, minacce di matto e forchetta, squilibri di attaccanti/difensori e sovraccarichi con le stesse euristiche della sezione Studio.
+- Le partite contro il motore sono temporanee e restano nella scheda aperta; non vengono salvate nel database e si azzerano ricaricando la pagina o avviando una nuova partita.
 
 ## Requisiti
 
@@ -96,6 +99,8 @@ Stockfish viene cercato in `PATH` e nelle directory standard Linux; in locale vi
 ### Attribuzione
 
 I pezzi SVG Chessnut sono di Alexis Luengas, distribuiti con licenza Apache 2.0. I file originali e la licenza sono inclusi in `blunder_preventer/assets/chessnut/`; progetto originale: [chessnut-pieces](https://github.com/LexLuengas/chessnut-pieces).
+
+La pagina di gioco usa [Stockfish.js 19.0.2](https://github.com/nmrugg/stockfish.js) (GPL-3.0; versione WASM lite single-threaded) e [chess.js 1.4.0](https://github.com/jhlywa/chess.js) (BSD-2-Clause). I file e l'avviso di licenza di chess.js sono inclusi in `blunder_preventer/assets/play/`; il testo GPL è in `stockfish/Copying.txt` e viene incluso anche nelle distribuzioni del pacchetto. I livelli ELO sono impostazioni UCI indicative del motore, non una garanzia di forza FIDE/Chess.com.
 
 ### Test
 

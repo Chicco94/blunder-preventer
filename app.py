@@ -20,6 +20,7 @@ from blunder_preventer.analysis import (
 from blunder_preventer.chessboard import render_chessboard, resolve_drag_move
 from blunder_preventer.chesscom import ChessComError, validate_username
 from blunder_preventer.importer import import_recent_games
+from blunder_preventer.play_chess import render_play_chess
 from blunder_preventer.storage import PERSONAL_ACCOUNT_ID, Store, configured_database_url
 
 APP_DIR = Path(os.environ.get("BLUNDER_PREVENTER_HOME", Path.home() / ".blunder-preventer"))
@@ -638,6 +639,11 @@ def import_page() -> None:
     _show_settings()
 
 
+def play_page() -> None:
+    st.write("Gioca una partita contro Stockfish. Le mosse e l'analisi restano nel browser.")
+    render_play_chess()
+
+
 def main() -> None:
     st.set_page_config(page_title="Blunder Preventer", page_icon="♟", layout="wide")
     st.markdown(
@@ -679,9 +685,11 @@ def main() -> None:
     st.sidebar.caption("Uso personale: limita l'accesso nelle impostazioni dell'hosting.")
     studio = st.Page(study_page, title="Studio", icon="♟", default=True)
     importer = st.Page(import_page, title="Importa partite", icon="📥")
-    current_page = st.navigation([studio, importer], position="hidden")
+    play = st.Page(play_page, title="Gioca col motore", icon="⚔")
+    current_page = st.navigation([studio, importer, play], position="hidden")
     st.sidebar.page_link(studio, label="Studio", icon="♟")
     st.sidebar.page_link(importer, label="Importa partite", icon="📥")
+    st.sidebar.page_link(play, label="Gioca col motore", icon="⚔")
     st.sidebar.caption(f"Versione {__version__}")
     st.sidebar.divider()
     current_page.run()
