@@ -1,3 +1,6 @@
+# Install the local package so Streamlit can discover the component asset manifest.
+-e .
+
 python-chess>=1.999
 psycopg[binary]>=3.2
 streamlit>=1.51
