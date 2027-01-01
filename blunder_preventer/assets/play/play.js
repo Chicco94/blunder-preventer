@@ -42,6 +42,10 @@ export default function(component) {
             <option value="b">Nero</option>
           </select>
         </label>
+        <label class="bp-confirm-mode-control">
+          <input class="bp-confirm-mode" type="checkbox" checked>
+          Conferma la mossa prima della risposta
+        </label>
         <button class="bp-new-game" type="button">Nuova partita</button>
       </div>
       <div class="bp-play-board" role="grid" aria-label="Scacchiera"></div>
@@ -65,7 +69,14 @@ export default function(component) {
     <aside class="bp-play-side">
       <h3>Partita</h3>
       <p class="bp-play-turn"></p>
+      <p class="bp-play-evaluation" aria-live="polite">Valutazione Stockfish: —</p>
+      <section class="bp-play-captures" aria-label="Pezzi catturati">
+        <strong>Pezzi catturati</strong>
+        <div><span>Bianco:</span> <span class="bp-captured-white">—</span></div>
+        <div><span>Nero:</span> <span class="bp-captured-black">—</span></div>
+      </section>
       <div class="bp-play-actions">
+        <button class="bp-confirm-move" type="button" hidden>Conferma mossa</button>
         <button class="bp-undo" type="button" disabled>Annulla mossa</button>
       </div>
       <ol class="bp-play-moves" aria-label="Mosse giocate"></ol>
@@ -84,9 +95,14 @@ export default function(component) {
   const movesElement = layout.querySelector(".bp-play-moves");
   const motifList = layout.querySelector(".bp-play-motif-list");
   const motifEmpty = layout.querySelector(".bp-play-motif-empty");
+  const evaluationElement = layout.querySelector(".bp-play-evaluation");
+  const capturedWhiteElement = layout.querySelector(".bp-captured-white");
+  const capturedBlackElement = layout.querySelector(".bp-captured-black");
+  const confirmButton = layout.querySelector(".bp-confirm-move");
   const undoButton = layout.querySelector(".bp-undo");
   const levelSelect = layout.querySelector(".bp-level");
   const colorSelect = layout.querySelector(".bp-color");
+  const confirmModeCheckbox = layout.querySelector(".bp-confirm-mode");
   const helpCheckboxes = [...layout.querySelectorAll("[data-help]")];
   const helpSettings = Object.fromEntries(
     helpCheckboxes.map((checkbox) => [checkbox.dataset.help, checkbox.checked])
@@ -97,6 +113,8 @@ export default function(component) {
   let engine = null;
   let engineReady = false;
   let engineSearching = false;
+  let awaitingConfirmation = false;
+  let lastEngineEvaluation = null;
   let gameNumber = 0;
   let destroyed = false;
   let isTerminal = false;
@@ -164,6 +182,33 @@ export default function(component) {
       svg.appendChild(line);
     });
     boardElement.appendChild(svg);
+  };
+
+  const renderCapturedPieces = () => {
+    const captured = { w: [], b: [] };
+    for (const move of game.history({ verbose: true })) {
+      if (move.captured) captured[move.color].push(move.captured);
+    }
+    for (const [color, element] of [
+      ["w", capturedWhiteElement],
+      ["b", capturedBlackElement],
+    ]) {
+      element.replaceChildren();
+      if (!captured[color].length) {
+        element.textContent = "—";
+        continue;
+      }
+      for (const type of captured[color]) {
+        const piece = document.createElement("img");
+        piece.className = "bp-captured-piece";
+        piece.src = data.piece_images[
+          `${color === "w" ? "b" : "w"}${type.toUpperCase()}`
+        ];
+        piece.alt = PIECE_NAMES[type];
+        piece.title = PIECE_NAMES[type];
+        element.appendChild(piece);
+      }
+    }
   };
 
   const render = () => {
@@ -236,6 +281,7 @@ export default function(component) {
       motifList.appendChild(item);
     });
     motifEmpty.hidden = visibleSummaries.length > 0;
+    renderCapturedPieces();
     movesElement.replaceChildren();
     const history = game.history();
     for (let index = 0; index < history.length; index += 2) {
@@ -253,6 +299,8 @@ export default function(component) {
       (move) => move.color === humanColor
     );
     undoButton.disabled = !humanMoveExists || engineSearching;
+    confirmButton.hidden = !awaitingConfirmation;
+    confirmButton.disabled = engineSearching;
     levelSelect.disabled = engineSearching;
   };
 
@@ -281,8 +329,11 @@ export default function(component) {
 
   const requestEngineMove = () => {
     if (!engineReady || isTerminal || game.turn() === humanColor) return;
+    awaitingConfirmation = false;
     engineSearching = true;
     selectedSquare = null;
+    lastEngineEvaluation = null;
+    evaluationElement.textContent = "Valutazione Stockfish: calcolo...";
     render();
     statusElement.textContent = "Stockfish sta calcolando la risposta...";
     engine.postMessage(`position fen ${game.fen()}`);
@@ -308,8 +359,26 @@ export default function(component) {
       return;
     }
     selectedSquare = null;
-    updateGameState();
-    if (!isTerminal) requestEngineMove();
+    lastEngineEvaluation = null;
+    const message = terminalMessage();
+    if (message) {
+      isTerminal = true;
+      statusElement.textContent = message;
+      evaluationElement.textContent = "Partita terminata: valutazione non disponibile.";
+      updateGameState();
+      return;
+    }
+    evaluationElement.textContent = "Valutazione in attesa della conferma della mossa.";
+    if (confirmModeCheckbox.checked) {
+      awaitingConfirmation = true;
+      statusElement.textContent = game.isCheck()
+        ? `Hai dato scacco al ${colorName(game.turn())}. Conferma la mossa per avviare Stockfish.`
+        : "Mossa giocata. Confermala per avviare Stockfish.";
+      render();
+    } else {
+      updateGameState();
+      if (!isTerminal) requestEngineMove();
+    }
   };
 
   const handleSquareClick = (square) => {
@@ -336,10 +405,13 @@ export default function(component) {
     engine = null;
     engineReady = false;
     engineSearching = false;
+    awaitingConfirmation = false;
     isTerminal = false;
     selectedSquare = null;
     game = new Chess();
     humanColor = colorSelect.value;
+    lastEngineEvaluation = null;
+    evaluationElement.textContent = "Valutazione Stockfish: —";
     statusElement.textContent = "Avvio Stockfish WASM...";
     render();
 
@@ -377,6 +449,30 @@ export default function(component) {
         statusElement.textContent = "Stockfish pronto.";
         if (humanColor === "b") requestEngineMove();
         else render();
+      } else if (line.startsWith("info ")) {
+        const score = line.match(/\bscore (cp|mate) (-?\d+)\b/);
+        if (score) {
+          const scoreForWhite = game.turn() === "w"
+            ? Number(score[2])
+            : -Number(score[2]);
+          if (score[1] === "mate") {
+            const side = scoreForWhite > 0 ? "Bianco" : "Nero";
+            lastEngineEvaluation = scoreForWhite === 0
+              ? "matto."
+              : `matto in ${Math.abs(scoreForWhite)} per ${side}.`;
+          } else {
+            const pawns = (scoreForWhite / 100).toFixed(2).replace(".", ",");
+            const signedScore = scoreForWhite > 0 ? `+${pawns}` : pawns;
+            const advantage = scoreForWhite > 0
+              ? "vantaggio Bianco"
+              : scoreForWhite < 0
+                ? "vantaggio Nero"
+                : "posizione pari";
+            lastEngineEvaluation = `${signedScore} (${advantage})`;
+          }
+          evaluationElement.textContent =
+            `Valutazione Stockfish (dal punto di vista del Bianco): ${lastEngineEvaluation}`;
+        }
       } else if (line.startsWith("bestmove ")) {
         engineSearching = false;
         const uci = line.split(/\s+/)[1];
@@ -391,6 +487,10 @@ export default function(component) {
             promotion: uci.length > 4 ? uci[4] : undefined,
           });
           updateGameState();
+          if (lastEngineEvaluation && !isTerminal) {
+            evaluationElement.textContent =
+              `Valutazione della posizione prima della mossa Stockfish: ${lastEngineEvaluation}`;
+          }
           if (!isTerminal) {
             statusElement.textContent = game.isCheck()
               ? `Scacco al ${colorName(game.turn())}. Tocca a te.`
@@ -412,13 +512,20 @@ export default function(component) {
     game.undo();
     if (humanTurn && game.history().length) game.undo();
     selectedSquare = null;
+    awaitingConfirmation = false;
     isTerminal = false;
+    lastEngineEvaluation = null;
+    evaluationElement.textContent = "Valutazione Stockfish: non aggiornata.";
     statusElement.textContent = "Mossa annullata.";
     render();
   };
 
   layout.querySelector(".bp-new-game").addEventListener("click", startNewGame);
+  confirmButton.addEventListener("click", requestEngineMove);
   undoButton.addEventListener("click", undoMove);
+  confirmModeCheckbox.addEventListener("change", () => {
+    if (!confirmModeCheckbox.checked && awaitingConfirmation) requestEngineMove();
+  });
   levelSelect.addEventListener("change", () => {
     if (engineReady && !engineSearching && !isTerminal) {
       engine.postMessage(`setoption name UCI_Elo value ${levelSelect.value}`);
