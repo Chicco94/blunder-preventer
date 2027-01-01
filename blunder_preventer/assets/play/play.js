@@ -48,6 +48,19 @@ export default function(component) {
       <p class="bp-play-status" role="status" aria-live="polite">Avvio Stockfish WASM...</p>
       <p class="bp-play-small">Clicca un pezzo e poi la casella di destinazione; le mosse legali sono evidenziate.</p>
       <p class="bp-play-small">Le mosse vengono elaborate nel browser. I livelli ELO sono indicativi.</p>
+      <details class="bp-play-help">
+        <summary>Configura gli aiuti sulla scacchiera</summary>
+        <div class="bp-play-help-options">
+          <label><input type="checkbox" data-help="pin" checked> Pezzi inchiodati</label>
+          <label><input type="checkbox" data-help="mate-threat" checked> Minacce di matto</label>
+          <label><input type="checkbox" data-help="hanging" checked> Pezzi sospesi</label>
+          <label><input type="checkbox" data-help="fork" checked> Minacce di forchetta</label>
+          <label><input type="checkbox" data-help="attacker-advantage" checked> Squilibrio attaccanti/difensori</label>
+          <label><input type="checkbox" data-help="overloaded" checked> Pezzi sovraccarichi</label>
+          <label><input type="checkbox" data-help="attacker-arrows" checked> Frecce attaccanti e difensori</label>
+          <label><input type="checkbox" data-help="overload-arrows" checked> Frecce dei pezzi sovraccarichi</label>
+        </div>
+      </details>
     </section>
     <aside class="bp-play-side">
       <h3>Partita</h3>
@@ -74,6 +87,10 @@ export default function(component) {
   const undoButton = layout.querySelector(".bp-undo");
   const levelSelect = layout.querySelector(".bp-level");
   const colorSelect = layout.querySelector(".bp-color");
+  const helpCheckboxes = [...layout.querySelectorAll("[data-help]")];
+  const helpSettings = Object.fromEntries(
+    helpCheckboxes.map((checkbox) => [checkbox.dataset.help, checkbox.checked])
+  );
   let game = new Chess();
   let humanColor = "w";
   let selectedSquare = null;
@@ -160,7 +177,7 @@ export default function(component) {
     }
     const motifs = motifCache;
     boardElement.replaceChildren();
-    for (const [index, square] of squareNames.entries()) {
+    for (const square of squareNames) {
       const file = square.charCodeAt(0) - 97;
       const rank = Number(square[1]) - 1;
       const piece = game.get(square);
@@ -182,25 +199,43 @@ export default function(component) {
         image.src = data.piece_images[`${piece.color}${piece.type.toUpperCase()}`];
         cell.appendChild(image);
       }
-      for (const mark of motifs.marks.filter((item) => item.square === square)) {
-        const badge = document.createElement("span");
-        badge.className = "bp-play-badge";
-        badge.textContent = ICONS[mark.kind] || "•";
-        badge.title = mark.label;
-        badge.setAttribute("aria-label", mark.label);
-        cell.appendChild(badge);
+      const squareMarks = motifs.marks.filter(
+        (mark) => mark.square === square && helpSettings[mark.kind]
+      );
+      if (squareMarks.length) {
+        const badges = document.createElement("span");
+        badges.className = "bp-play-badges";
+        for (const mark of squareMarks) {
+          const badge = document.createElement("span");
+          badge.className = "bp-play-badge";
+          badge.textContent = ICONS[mark.kind] || "•";
+          badge.title = mark.label;
+          badge.setAttribute("aria-label", mark.label);
+          badges.appendChild(badge);
+        }
+        cell.appendChild(badges);
       }
       cell.addEventListener("click", () => handleSquareClick(square));
       boardElement.appendChild(cell);
     }
-    renderArrows(motifs.arrows);
+    const visibleArrows = motifs.arrows.filter((arrow) =>
+      arrow.kind === "overload"
+        ? helpSettings.overloaded && helpSettings["overload-arrows"]
+        : helpSettings["attacker-advantage"] && helpSettings["attacker-arrows"]
+    );
+    renderArrows(visibleArrows);
     motifList.replaceChildren();
-    motifs.summaries.forEach((summary) => {
+    const visibleSummaries = [...new Set(
+      motifs.marks
+        .filter((mark) => helpSettings[mark.kind])
+        .map((mark) => mark.label)
+    )];
+    visibleSummaries.forEach((summary) => {
       const item = document.createElement("li");
       item.textContent = summary;
       motifList.appendChild(item);
     });
-    motifEmpty.hidden = motifs.summaries.length > 0;
+    motifEmpty.hidden = visibleSummaries.length > 0;
     movesElement.replaceChildren();
     const history = game.history();
     for (let index = 0; index < history.length; index += 2) {
@@ -393,6 +428,12 @@ export default function(component) {
   });
   colorSelect.addEventListener("change", () => {
     statusElement.textContent = "Avvia una nuova partita per applicare il colore scelto.";
+  });
+  helpCheckboxes.forEach((checkbox) => {
+    checkbox.addEventListener("change", () => {
+      helpSettings[checkbox.dataset.help] = checkbox.checked;
+      render();
+    });
   });
   startNewGame();
 
