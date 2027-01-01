@@ -8,7 +8,9 @@ const ICONS = {
   fork: "⚔",
   "attacker-advantage": "⚖",
   overloaded: "↔",
+  "forced-mate": "M",
 };
+const FORCED_MATE_MAX_MOVES = 3;
 const PIECE_NAMES = {
   p: "pedone",
   n: "cavallo",
@@ -59,6 +61,7 @@ export default function(component) {
           <label><input type="checkbox" data-help="mate-threat" checked> Minacce di matto</label>
           <label><input type="checkbox" data-help="hanging" checked> Pezzi sospesi</label>
           <label><input type="checkbox" data-help="fork" checked> Minacce di forchetta</label>
+          <label><input type="checkbox" data-help="forced-mate" checked> Matto forzato fino a 3 mosse</label>
           <label><input type="checkbox" data-help="attacker-advantage" checked> Squilibrio attaccanti/difensori</label>
           <label><input type="checkbox" data-help="overloaded" checked> Pezzi sovraccarichi</label>
           <label><input type="checkbox" data-help="attacker-arrows" checked> Frecce attaccanti e difensori</label>
@@ -84,6 +87,7 @@ export default function(component) {
         <strong>Minacce e tatticismi</strong>
         <ul class="bp-play-motif-list"></ul>
         <p class="bp-play-small bp-play-motif-empty">Nessuna minaccia rilevata.</p>
+        <p class="bp-play-small bp-play-mate-status" aria-live="polite" hidden></p>
         <p class="bp-play-small">Frecce gialle: attaccanti, difensori e pezzi sovraccarichi.</p>
       </section>
     </aside>`;
@@ -95,6 +99,7 @@ export default function(component) {
   const movesElement = layout.querySelector(".bp-play-moves");
   const motifList = layout.querySelector(".bp-play-motif-list");
   const motifEmpty = layout.querySelector(".bp-play-motif-empty");
+  const mateStatusElement = layout.querySelector(".bp-play-mate-status");
   const evaluationElement = layout.querySelector(".bp-play-evaluation");
   const capturedWhiteElement = layout.querySelector(".bp-captured-white");
   const capturedBlackElement = layout.querySelector(".bp-captured-black");
@@ -121,6 +126,10 @@ export default function(component) {
   let squareNames = [];
   let motifCacheFen = null;
   let motifCache = null;
+  let mateWorker = null;
+  let mateSearchId = 0;
+  let forcedMateMark = null;
+  let mateSearchStatus = "";
 
   const colorName = (color) => color === "w" ? "Bianco" : "Nero";
   const pieceName = (piece, square) =>
@@ -211,6 +220,74 @@ export default function(component) {
     }
   };
 
+  const cancelForcedMateSearch = (clearResult = false) => {
+    mateSearchId += 1;
+    if (mateWorker) {
+      mateWorker.terminate();
+      mateWorker = null;
+    }
+    if (clearResult) {
+      forcedMateMark = null;
+      mateSearchStatus = "";
+    }
+  };
+
+  const searchForcedMate = () => {
+    cancelForcedMateSearch(true);
+    if (!awaitingConfirmation || !helpSettings["forced-mate"]) return;
+
+    const fen = game.fen();
+    const searchId = mateSearchId;
+    mateSearchStatus = `Ricerca matto forzato fino a ${FORCED_MATE_MAX_MOVES} mosse...`;
+    let worker;
+    try {
+      worker = new Worker(
+        new URL("./forced_mate_worker.js", import.meta.url),
+        { type: "module", name: "blunder-preventer-forced-mate" }
+      );
+    } catch (error) {
+      mateSearchStatus = `Ricerca del matto non riuscita: ${error.message}`;
+      render();
+      return;
+    }
+    mateWorker = worker;
+    worker.onmessage = ({ data: result }) => {
+      if (searchId !== mateSearchId || fen !== game.fen() || destroyed) return;
+      worker.terminate();
+      mateWorker = null;
+      if (result.error) {
+        mateSearchStatus = `Ricerca del matto non riuscita: ${result.error}`;
+      } else if (result.found) {
+        const attacker = colorName(result.attacker);
+        forcedMateMark = {
+          square: result.kingSquare,
+          kind: "forced-mate",
+          mateMoves: result.mateMoves,
+          label: `Matto forzato in ${result.mateMoves} mosse per ${attacker}: ${result.line.join(" ")}`,
+        };
+        mateSearchStatus = "";
+      } else if (result.complete) {
+        mateSearchStatus = `Nessun matto forzato entro ${FORCED_MATE_MAX_MOVES} mosse.`;
+      } else {
+        mateSearchStatus = "Ricerca incompleta: raggiunto il limite di calcolo.";
+      }
+      render();
+    };
+    worker.onerror = (event) => {
+      if (searchId !== mateSearchId || destroyed) return;
+      worker.terminate();
+      mateWorker = null;
+      mateSearchStatus = `Errore nella ricerca del matto: ${event.message || "worker non disponibile"}`;
+      render();
+    };
+    worker.postMessage({
+      fen,
+      history: game.history(),
+      maxMoves: FORCED_MATE_MAX_MOVES,
+    });
+    render();
+  };
+
   const render = () => {
     selectedSquare = selectedSquare && game.get(selectedSquare) ? selectedSquare : null;
     squareNames = displaySquareNames(humanColor);
@@ -220,7 +297,9 @@ export default function(component) {
       motifCache = analyzePositionMotifs(game);
       motifCacheFen = positionFen;
     }
-    const motifs = motifCache;
+    const marks = forcedMateMark && forcedMateMark.square
+      ? [...motifCache.marks, forcedMateMark]
+      : motifCache.marks;
     boardElement.replaceChildren();
     for (const square of squareNames) {
       const file = square.charCodeAt(0) - 97;
@@ -244,7 +323,7 @@ export default function(component) {
         image.src = data.piece_images[`${piece.color}${piece.type.toUpperCase()}`];
         cell.appendChild(image);
       }
-      const squareMarks = motifs.marks.filter(
+      const squareMarks = marks.filter(
         (mark) => mark.square === square && helpSettings[mark.kind]
       );
       if (squareMarks.length) {
@@ -253,7 +332,9 @@ export default function(component) {
         for (const mark of squareMarks) {
           const badge = document.createElement("span");
           badge.className = "bp-play-badge";
-          badge.textContent = ICONS[mark.kind] || "•";
+          badge.textContent = mark.kind === "forced-mate"
+            ? `M${mark.mateMoves}`
+            : ICONS[mark.kind] || "•";
           badge.title = mark.label;
           badge.setAttribute("aria-label", mark.label);
           badges.appendChild(badge);
@@ -263,7 +344,7 @@ export default function(component) {
       cell.addEventListener("click", () => handleSquareClick(square));
       boardElement.appendChild(cell);
     }
-    const visibleArrows = motifs.arrows.filter((arrow) =>
+    const visibleArrows = motifCache.arrows.filter((arrow) =>
       arrow.kind === "overload"
         ? helpSettings.overloaded && helpSettings["overload-arrows"]
         : helpSettings["attacker-advantage"] && helpSettings["attacker-arrows"]
@@ -271,7 +352,7 @@ export default function(component) {
     renderArrows(visibleArrows);
     motifList.replaceChildren();
     const visibleSummaries = [...new Set(
-      motifs.marks
+      marks
         .filter((mark) => helpSettings[mark.kind])
         .map((mark) => mark.label)
     )];
@@ -280,7 +361,9 @@ export default function(component) {
       item.textContent = summary;
       motifList.appendChild(item);
     });
-    motifEmpty.hidden = visibleSummaries.length > 0;
+    mateStatusElement.textContent = mateSearchStatus;
+    mateStatusElement.hidden = !mateSearchStatus || !helpSettings["forced-mate"];
+    motifEmpty.hidden = visibleSummaries.length > 0 || !mateStatusElement.hidden;
     renderCapturedPieces();
     movesElement.replaceChildren();
     const history = game.history();
@@ -329,6 +412,7 @@ export default function(component) {
 
   const requestEngineMove = () => {
     if (!engineReady || isTerminal || game.turn() === humanColor) return;
+    cancelForcedMateSearch(true);
     awaitingConfirmation = false;
     engineSearching = true;
     selectedSquare = null;
@@ -375,6 +459,7 @@ export default function(component) {
         ? `Hai dato scacco al ${colorName(game.turn())}. Conferma la mossa per avviare Stockfish.`
         : "Mossa giocata. Confermala per avviare Stockfish.";
       render();
+      searchForcedMate();
     } else {
       updateGameState();
       if (!isTerminal) requestEngineMove();
@@ -400,6 +485,7 @@ export default function(component) {
   };
 
   const startNewGame = () => {
+    cancelForcedMateSearch(true);
     gameNumber += 1;
     if (engine) engine.terminate();
     engine = null;
@@ -509,6 +595,7 @@ export default function(component) {
     if (engineSearching || !game.history({ verbose: true }).some(
       (move) => move.color === humanColor
     )) return;
+    cancelForcedMateSearch(true);
     game.undo();
     if (humanTurn && game.history().length) game.undo();
     selectedSquare = null;
@@ -539,6 +626,10 @@ export default function(component) {
   helpCheckboxes.forEach((checkbox) => {
     checkbox.addEventListener("change", () => {
       helpSettings[checkbox.dataset.help] = checkbox.checked;
+      if (checkbox.dataset.help === "forced-mate") {
+        if (checkbox.checked) searchForcedMate();
+        else cancelForcedMateSearch(true);
+      }
       render();
     });
   });
@@ -546,6 +637,7 @@ export default function(component) {
 
   return () => {
     destroyed = true;
+    cancelForcedMateSearch(true);
     if (engine) engine.terminate();
   };
 }
