@@ -86,7 +86,7 @@ def test_board_data_rejects_invalid_user_arrows(arrows: list[dict[str, object]])
         build_board_data(chess.STARTING_FEN, user_arrows=arrows)
 
 
-def test_board_data_prepares_four_solution_positions() -> None:
+def test_board_data_serializes_solution_moves_without_server_positions() -> None:
     moves = [
         chess.Move.from_uci(move)
         for move in ("e2e4", "e7e5", "g1f3", "b8c6")
@@ -98,22 +98,14 @@ def test_board_data_prepares_four_solution_positions() -> None:
         solution_active=True,
     )
 
-    square_indexes = {
-        str(square["name"]): index for index, square in enumerate(data["squares"])
-    }
-    positions = data["solution_positions"]
+    assert data["fen"] == chess.STARTING_FEN
     assert data["solution_moves"] == ["e4", "e5", "Nf3", "Nc6"]
-    assert len(positions) == 5
-    assert positions[0][square_indexes["e2"]] == "wP"
-    assert positions[1][square_indexes["e2"]] is None
-    assert positions[1][square_indexes["e4"]] == "wP"
-    assert positions[2][square_indexes["e7"]] is None
-    assert positions[2][square_indexes["e5"]] == "bP"
-    assert positions[4][square_indexes["c6"]] == "bN"
-    assert len(data["motif_positions"]) == 5
+    assert len(data["squares"]) == 64
+    assert "solution_positions" not in data
+    assert "motif_positions" not in data
 
 
-def test_board_data_analyzes_motifs_for_each_solution_position() -> None:
+def test_board_data_leaves_solution_annotation_calculation_to_the_client() -> None:
     data = build_board_data(
         "4k3/4r3/8/8/8/8/8/K3R3 w - - 0 1",
         board_id="puzzle-1",
@@ -122,10 +114,9 @@ def test_board_data_analyzes_motifs_for_each_solution_position() -> None:
     )
 
     assert data["board_id"] == "puzzle-1"
-    motif_positions = data["motif_positions"]
-    assert len(motif_positions) == 2
-    assert any(mark["kind"] == "pin" for mark in motif_positions[0]["marks"])
-    assert any(mark["kind"] == "pin" for mark in motif_positions[1]["marks"])
+    assert data["solution_moves"] == ["Ka2"]
+    assert data["fen"] == "4k3/4r3/8/8/8/8/8/K3R3 w - - 0 1"
+    assert "motif_positions" not in data
 
 
 def test_board_data_rejects_illegal_solution_line() -> None:

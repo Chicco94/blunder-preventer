@@ -13,6 +13,7 @@ L'analisi avviene **dopo la partita**. L'app non si collega a partite in corso, 
 - Classifica ogni esercizio come errore di apertura, tattico, posizionale o di finale; permette di filtrare gli esercizi per tipo nella sidebar.
 - Genera problemi con scacchiera, posizione di partenza, mossa e linea suggerite, oltre ai dati della partita d'origine.
 - Permette di risolvere ogni esercizio trascinando i pezzi sulla scacchiera interattiva e registra i tentativi.
+- Negli esercizi, una mossa trascinata viene prima mostrata localmente, senza rerun di Streamlit: si possono controllare la posizione e gli aiuti aggiornati, quindi confermare la mossa o annullarla. Solo la conferma invia il tentativo al server per la verifica e la registrazione.
 - Separa lo **Studio** dall'**Importa partite** e mostra la coda degli esercizi nella sidebar.
 - Gestisce i ripassi: una risposta errata imposta **Da rivedere 2**; le risposte corrette avanzano a **Da rivedere 1** e poi a **Risolto**. Gli esercizi risolti sono nascosti per impostazione predefinita.
 - Dopo ogni risposta mostra lo stato e seleziona automaticamente il prossimo esercizio non risolto. La mossa migliore e la linea di soluzione restano nascoste per default e possono essere abilitate nelle preferenze.
@@ -61,7 +62,7 @@ Al primo avvio il launcher crea `.venv`, installa il progetto e le dipendenze; a
 1. Aprire l'indirizzo locale mostrato da Streamlit.
 2. Aprire **Importa partite**, inserire lo username pubblico Chess.com, il numero di partite da esaminare e i parametri di analisi. Il motore Stockfish viene rilevato automaticamente.
 3. Premere **Importa e analizza**. L'avanzamento e gli errori di rete o del motore vengono mostrati nell'interfaccia.
-4. In **Studio**, selezionare un esercizio dalla sidebar e trascinare un pezzo su una casella evidenziata; le mosse illegali non sono selezionabili. Dopo la risposta, l'app mostra lo stato e passa automaticamente al prossimo esercizio. Attivare **Mostra anche i risolti** per consultare i problemi completati.
+4. In **Studio**, selezionare un esercizio dalla sidebar e trascinare un pezzo su una casella evidenziata; le mosse illegali non sono selezionabili. Controllare la posizione provvisoria e gli aiuti, quindi scegliere **Conferma mossa** per inviare il tentativo o **Annulla mossa** per ripristinare la posizione. Dopo la conferma, l'app mostra lo stato e passa automaticamente al prossimo esercizio. Attivare **Mostra anche i risolti** per consultare i problemi completati.
 5. Se un pedone raggiunge l'ultima traversa, scegliere il pezzo dal selettore che appare sulla scacchiera.
 6. Aprire **Preferenze** nella sidebar per decidere se rivelare la mossa migliore e la linea dopo la risposta, e se visualizzare le frecce della mossa giocata (rossa), della precedente mossa avversaria (arancione) o della sua risposta successiva (blu).
 7. Nel pannello **Importa partite**, selezionare **Forza import partite già a DB** solo quando si vuole rianalizzare anche le partite già archiviate.
